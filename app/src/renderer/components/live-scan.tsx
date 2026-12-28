@@ -20,6 +20,7 @@ import {
   selectTile,
   tileCounts,
   useLiveScan,
+  workLeftLine,
   type LiveLead,
   type LiveTile,
   type TileStatus,
@@ -444,6 +445,8 @@ export function LiveScanPanel({
   const resumeIn = live.resumeAt ? Date.parse(live.resumeAt) - now : 0;
   const resumable = ["paused", "interrupted", "failed", "cancelled"].includes(live.status);
   const attention = ["paused", "interrupted"].includes(live.status) || !!stopping;
+  // Stopped on the job's own clock, so the board can say what is still to do.
+  const stalled = live.failureReason === "time-limit" || live.failureReason === "unfinished";
 
   const act = async (kind: "pause" | "resume" | "stop") => {
     setBusy(kind);
@@ -602,11 +605,16 @@ export function LiveScanPanel({
       {!running && live.failureReason && (
         <Notice tone={live.status === "failed" ? "error" : "warn"}>
           {REASON_LABEL[live.failureReason] ?? live.failureReason}.{" "}
-          {live.failureReason === "time-limit"
-            ? "Resume to continue where it stopped."
-            : ["captcha", "rate-limited", "html-block"].includes(live.failureReason)
-              ? "Progress is saved. Wait it out or add proxies, then resume."
-              : ""}
+          {stalled ? (
+            <>
+              <span className="text-board-ink">{workLeftLine(live.left)}</span> Resume to continue
+              where it stopped.
+            </>
+          ) : ["captcha", "rate-limited", "html-block"].includes(live.failureReason) ? (
+            "Progress is saved. Wait it out or add proxies, then resume."
+          ) : (
+            ""
+          )}
         </Notice>
       )}
 

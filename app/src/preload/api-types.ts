@@ -3,6 +3,20 @@
  * code), so both the preload build and the renderer bundle can import it.
  */
 
+/** Unfinished work. Same shape as main/store/jobs.ts (keep in step). */
+export interface JobWorkLeft {
+  /** Base tiles never searched to the end. */
+  tiles: number;
+  /** Keywords the budget ran out on before they were reached. */
+  keywords: number;
+  /** Leads found but not yet enriched. */
+  places: number;
+  /** Seconds a base tile took on average this run, once enough tiles allow a pace. */
+  paceSec: number | null;
+  /** Minutes to search the remaining tiles at that pace. */
+  minutes: number | null;
+}
+
 export interface JobData {
   keywords: string[];
   lang: string;
@@ -23,6 +37,8 @@ export interface JobData {
   reviews_before?: string;
   /** Why the job failed or paused (e.g. "captcha", "rate-limited", "time-limit"). */
   failure_reason?: string | null;
+  /** What was still open at the last pause on the job's own budget. Cleared on a new run. */
+  left?: JobWorkLeft | null;
   /** When a blocked job will auto-resume (ISO time). */
   resume_at?: string | null;
   /** Last error message for failed jobs. */

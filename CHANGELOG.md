@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Quick lead popup & improved map pin precision.** Clicking any lead pin on the map now opens a compact popup with its name, category, address, coordinates, email and phone; hover and click targeting snap to the nearest pin within 14 px.
+- **A paused job says what is still left.** When a job stops on its Max time, the live board and the Jobs list now show the tiles still to search, the leads waiting to be enriched and any keywords never reached, plus how long the rest needs at the pace that run kept — for example "Max job time reached. 18 tiles to search, 41 leads to enrich — about 10m more at 33s per tile." So the next Max time comes from the last run instead of a guess. A job that stops with work still queued for another reason is labelled for that reason rather than as a time-limit pause.
 
 ### Fixed
 - **Show on map focuses the job area reliably.** Moved `fitBounds` inside `<MapContainer>` so it waits for the Leaflet map instance to initialize instead of staying centered on Dubai, uses full tile footprints with lead/config fallbacks, hides the New Scrape pin/circle overlays while inspecting a job, and adds a Back button on the collapsed rail.

@@ -1,6 +1,20 @@
 import type Database from "better-sqlite3";
 import { openDatabase } from "./db";
 
+/** Unfinished work, written when a job pauses with its grid or leads still open. */
+export interface JobWorkLeft {
+  /** Base tiles never searched to the end. */
+  tiles: number;
+  /** Keywords the budget ran out on before they were reached. */
+  keywords: number;
+  /** Leads found but not yet enriched. */
+  places: number;
+  /** Seconds a base tile took on average this run, once enough tiles allow a pace. */
+  paceSec: number | null;
+  /** Minutes to search the remaining tiles at that pace. */
+  minutes: number | null;
+}
+
 /** Job parameters and run metadata (stored as JSON in jobs.data). */
 export interface JobData {
   keywords?: string[];
@@ -23,6 +37,8 @@ export interface JobData {
   search_transport?: "api" | "page" | "impit";
   /** Why the job failed or paused (captcha, rate-limited, time-limit, …). */
   failure_reason?: string | null;
+  /** What was still open at the last pause on the job's own budget. Cleared on a new run. */
+  left?: JobWorkLeft | null;
   /** ISO time a blocked job auto-resumes. */
   resume_at?: string | null;
   /** Last error message for failed jobs. */
