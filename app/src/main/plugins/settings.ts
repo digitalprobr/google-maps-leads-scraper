@@ -42,6 +42,12 @@ export interface PluginSettings {
   enrichHttp: string;
   /** Default search transport for new jobs. */
   searchTransport: SearchTransportSetting;
+  /**
+   * Proxies a job uses when it never named any of its own (campaign chunks,
+   * agent-started scans). A scan whose proxy box was cleared runs direct — that
+   * is a choice, not an absence, and it is stored as an empty list on the job.
+   */
+  defaultProxies: string[];
   exporters: Record<string, ExporterSettings>;
   mcp: McpSettings;
   /**
@@ -61,12 +67,26 @@ export function newToken(): string {
   return crypto.randomBytes(24).toString("base64url");
 }
 
+/** Beyond this many, a pasted list is a mistake rather than a rotation pool. */
+const MAX_DEFAULT_PROXIES = 200;
+
+/** Whatever a settings file holds, only usable proxy lines come out. */
+function toProxies(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((p): p is string => typeof p === "string")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .slice(0, MAX_DEFAULT_PROXIES);
+}
+
 export function defaultSettings(): PluginSettings {
   return {
     googleBrowser: "patchright-chrome",
     enrichBrowser: "patchright-chrome",
     enrichHttp: "node",
     searchTransport: "api",
+    defaultProxies: [],
     exporters: {},
     mcp: { enabled: false, port: 7823, token: newToken(), allowControl: true },
     maxConcurrentJobs: 1,
@@ -130,6 +150,7 @@ export class PluginSettingsStore {
       ...base,
       ...raw,
       mcp: { ...base.mcp, ...raw.mcp },
+      defaultProxies: toProxies(raw.defaultProxies),
       exporters: raw.exporters ?? {},
       maxConcurrentJobs: clampConcurrency(raw.maxConcurrentJobs),
     };
@@ -190,6 +211,7 @@ export class PluginSettingsStore {
       ...patch,
       mcp: { ...cur.mcp, ...patch.mcp, token: cur.mcp.token },
       exporters: { ...cur.exporters },
+      defaultProxies: toProxies(patch.defaultProxies ?? cur.defaultProxies),
       maxConcurrentJobs: clampConcurrency(patch.maxConcurrentJobs ?? cur.maxConcurrentJobs),
     };
     for (const [id, ex] of Object.entries(patch.exporters ?? {})) {

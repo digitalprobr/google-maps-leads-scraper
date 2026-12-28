@@ -28,7 +28,8 @@ export interface JobData {
   fast_mode: boolean;
   radius: number;
   max_time: number;
-  proxies: string[];
+  /** Absent means the job never named any and follows Settings → Proxies; an empty list is an explicit scan direct. */
+  proxies?: string[];
   delay: number;
   /** Strategy preset the job was started with (absent for legacy jobs). */
   strategy?: string;
@@ -238,6 +239,8 @@ export interface PluginSettings {
   enrichBrowser: string;
   enrichHttp: string;
   searchTransport: "api" | "page" | "impit";
+  /** Proxies used by a job that never named any of its own (campaigns, agent scans). */
+  defaultProxies: string[];
   exporters: Record<string, { config: ExporterConfig; autoOnComplete: boolean }>;
   mcp: { enabled: boolean; port: number; token: string; allowControl: boolean };
   /** How many scans run at the same time (1 to 8); the rest wait in line. */

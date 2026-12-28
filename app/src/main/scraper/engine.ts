@@ -371,7 +371,9 @@ export class ScraperEngine {
       const deadline = runStart + maxTimeSec * 1000;
 
       // ── Proxies ──────────────────────────────────────────────────────
-      let proxies: string[] = data.proxies || [];
+      // A job that never named proxies — a campaign chunk, an agent-started scan —
+      // takes the pool from Settings. One whose box was cleared stays direct.
+      let proxies: string[] = data.proxies ?? settings?.defaultProxies ?? [];
       if (proxies.length > 0) {
         this.emit("proxy:health", { jobId, total: proxies.length, healthy: 0 });
         const checks = await checkProxies(proxies);

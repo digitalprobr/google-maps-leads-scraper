@@ -28,6 +28,7 @@ export interface JobData {
   place_pages?: boolean;
   radius?: number;
   max_time?: number;
+  /** Absent means the job never named any and follows Settings → Proxies; an empty list is an explicit scan direct. */
   proxies?: string[];
   delay?: number;
   strategy?: string;

@@ -22,10 +22,15 @@ export function buildJob(req: unknown): JobRecord {
   const maxTimeSec = parseDuration(input.max_time);
   if (maxTimeSec < 180) throw new Error("Max time must be at least 3m");
 
-  const proxies = input.proxies
-    .split("\n")
-    .map((p) => p.trim())
-    .filter(Boolean);
+  // Absent means the caller never chose proxies, so the job follows Settings.
+  // An empty box is a decision to scan from this connection, and stays empty.
+  const proxies =
+    input.proxies === undefined
+      ? undefined
+      : input.proxies
+          .split("\n")
+          .map((p) => p.trim())
+          .filter(Boolean);
 
   // The strategy preset only pre-fills the form (renderer side). What the
   // user submits is exactly what runs, so the map preview always matches
@@ -49,7 +54,7 @@ export function buildJob(req: unknown): JobRecord {
       fast_mode: input.fast_mode,
       radius: input.radius,
       max_time: maxTimeSec,
-      proxies,
+      ...(proxies ? { proxies } : {}),
       delay: input.delay,
       strategy,
       monitor_reviews: input.monitor_reviews,

@@ -27,7 +27,8 @@ export const ScrapeStartSchema = z.object({
     .string()
     .regex(/^\d+(m|s|h)$/, "Format: <number><m|s|h>")
     .default("15m"),
-  proxies: z.string().max(50_000).default(""),
+  /** Absent means the caller never chose, so Settings' defaults apply; "" means scanned direct. */
+  proxies: z.string().max(50_000).optional(),
   delay: z.number().min(0).max(300).default(0),
   strategy: z.enum(["quick", "standard", "detailed", "deep"]).default("standard"),
   monitor_reviews: z.boolean().default(false),

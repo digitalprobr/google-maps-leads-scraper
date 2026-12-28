@@ -569,6 +569,12 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     const jobs = patch.maxConcurrentJobs;
     if (jobs !== undefined && (!Number.isInteger(jobs) || jobs < 1 || jobs > MAX_CONCURRENT_JOBS))
       throw new Error(`Jobs at once must be a whole number from 1 to ${MAX_CONCURRENT_JOBS}`);
+    if (
+      patch.defaultProxies !== undefined &&
+      (!Array.isArray(patch.defaultProxies) ||
+        patch.defaultProxies.some((p) => typeof p !== "string"))
+    )
+      throw new Error("Default proxies must be a list of proxy URLs");
     const saved = pluginSettings!.update(patch);
     if (jobs !== undefined) engine?.setMaxConcurrent(saved.maxConcurrentJobs);
     if (patch.mcp) await applyMcpSettings();
