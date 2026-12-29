@@ -37,6 +37,21 @@ describe("PluginSettingsStore", () => {
     expect(store.getPublic().maxConcurrentJobs).toBe(8);
   });
 
+  it("keeps default proxies between saves and strips the junk out of them", () => {
+    const file = tmpFile();
+    const store = new PluginSettingsStore(file, rot);
+    expect(store.getPublic().defaultProxies).toEqual([]);
+
+    store.update({ defaultProxies: [" socks5://127.0.0.1:9050 ", "", 5 as unknown as string] });
+    expect(store.getPublic().defaultProxies).toEqual(["socks5://127.0.0.1:9050"]);
+
+    // An unrelated save must not reset them.
+    store.update({ searchTransport: "impit" });
+    expect(new PluginSettingsStore(file, rot).getPublic().defaultProxies).toEqual([
+      "socks5://127.0.0.1:9050",
+    ]);
+  });
+
   it("encrypts secrets at rest, masks them for the renderer and keeps them on a masked save", () => {
     const file = tmpFile();
     const store = new PluginSettingsStore(file, rot);

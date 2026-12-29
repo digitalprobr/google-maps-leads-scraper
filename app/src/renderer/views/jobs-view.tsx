@@ -46,7 +46,7 @@ import {
 } from "@/components/ui/table";
 import { useDeleteJob, useExportJob, useExportJobGeoJson, useJobs } from "@/hooks/use-jobs";
 import { campaignStatus, chunkProgress, groupJobs, type JobRow } from "@/lib/campaign-groups";
-import { clearIdleLiveScan, openJob, REASON_LABEL } from "@/lib/live-scan";
+import { clearIdleLiveScan, openJob, REASON_LABEL, workLeftLine } from "@/lib/live-scan";
 import { api, type Job, type JobSummary } from "@/lib/wails";
 import type { View } from "@/lib/navigation";
 import { relativeTime, truncate } from "@/lib/utils";
@@ -93,12 +93,15 @@ function JobReason({ job }: { job: Job }) {
   if (job.status === "interrupted")
     return <span className="text-[10px] text-muted-foreground">app closed mid-scan</span>;
   if (!reason && !countdown) return null;
+  const label = reason ? (REASON_LABEL[reason] ?? reason) : "";
   return (
     <span
       className={`text-[10px] ${job.status === "failed" ? "text-destructive/80" : "text-muted-foreground"}`}
-      title={job.data?.error || (reason ? REASON_LABEL[reason] : "") || ""}
+      title={
+        job.data?.error || [label, workLeftLine(job.data?.left ?? null)].filter(Boolean).join(" ")
+      }
     >
-      {reason ? (REASON_LABEL[reason] ?? reason) : ""}
+      {label}
       {countdown ? `, resumes in ${countdown}` : ""}
     </span>
   );

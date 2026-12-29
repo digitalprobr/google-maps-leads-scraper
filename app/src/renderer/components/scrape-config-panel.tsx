@@ -516,7 +516,8 @@ export function ScrapeConfigPanel({
             <ProxyIndicator proxyText={form.proxies} />
             <Hint>
               Long scans can trigger Google rate limits. Rotating residential proxies keep the grid
-              running; each one is health-checked before the job starts.
+              running; each one is health-checked before the job starts. A new scan opens with the
+              pool from Settings → Proxies; clearing it here scans this job direct.
             </Hint>
           </div>
         </Section>

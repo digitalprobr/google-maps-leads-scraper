@@ -5,6 +5,8 @@ import kasaroMark from "@/assets/kasaro-mark.svg";
 import { PluginsSettings } from "@/components/plugins-settings";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useTheme } from "@/hooks/use-theme";
 import { api, onEvent } from "@/lib/wails";
 import type { SelectorStat } from "@/lib/wails";
@@ -225,9 +227,9 @@ export function SettingsView() {
                   fast.
                 </li>
                 <li>
-                  For big or daily jobs add rotating residential proxies (Advanced options), ideally
-                  in the country you are scraping. Website checks go direct (not through proxies),
-                  which saves proxy bandwidth.
+                  For big or daily jobs add rotating residential proxies (the Proxies card below),
+                  ideally in the country you are scraping. Website checks go direct (not through
+                  proxies), which saves proxy bandwidth.
                 </li>
                 <li>
                   Keep Google Chrome installed: it is much harder to tell apart from a person.
@@ -239,6 +241,9 @@ export function SettingsView() {
               </ul>
             </CardContent>
           </Card>
+
+          {/* Default proxy pool */}
+          <ProxiesCard />
 
           {/* Plugins: engines, exporters, MCP, detector check */}
           <h2 className="pt-2 text-sm font-semibold tracking-tight">Plugins</h2>
@@ -395,5 +400,87 @@ export function SettingsView() {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The pool a job uses when it never named any proxies of its own. Saved in the
+ * plugin settings file (owner-readable only), so a proxy URL keeps its password
+ * as plainly as it does on any job that carries one.
+ */
+function ProxiesCard() {
+  const [text, setText] = useState("");
+  const [saved, setSaved] = useState("");
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+
+  useEffect(() => {
+    api.getPluginSettings().then(
+      (s) => {
+        const t = s.defaultProxies.join("\n");
+        setText(t);
+        setSaved(t);
+        setStatus("ready");
+      },
+      // Unreadable settings must not invite an edit that would overwrite them.
+      () => setStatus("error")
+    );
+  }, []);
+
+  const lines = (v: string) =>
+    v
+      .split("\n")
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+  const commit = async () => {
+    if (lines(text).join("\n") === lines(saved).join("\n")) return;
+    try {
+      const s = await api.savePluginSettings({ defaultProxies: lines(text) });
+      const t = s.defaultProxies.join("\n");
+      setText(t);
+      setSaved(t);
+      toast.success(
+        s.defaultProxies.length
+          ? `${s.defaultProxies.length} default proxies saved`
+          : "No defaults: jobs without their own proxies scan direct"
+      );
+    } catch (err) {
+      toast.error(`Could not save proxies: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const count = lines(text).length;
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-sm">Proxies</CardTitle>
+        <CardDescription className="text-xs">
+          {status === "loading"
+            ? "Loading…"
+            : status === "error"
+              ? "Could not read the saved list, so it is not editable here. Restart the app to try again."
+              : count === 0
+                ? "No pool set: anything without its own list scans from this connection."
+                : `${count} default prox${count === 1 ? "y" : "ies"}, rotated in turn and health-checked before a run starts.`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <Label className="text-xs">Proxy list, one per line</Label>
+        <Textarea
+          rows={4}
+          disabled={status !== "ready"}
+          placeholder={"socks5://127.0.0.1:9050\nhttp://user:pass@proxy:8080"}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => void commit()}
+          className="text-xs"
+        />
+        <p className="text-xs text-muted-foreground">
+          Campaign chunks and scans an agent starts take this pool when they name none. New Scan
+          opens with it as well, so clearing it there still runs that one job direct.
+        </p>
+      </CardContent>
+    </Card>
   );
 }

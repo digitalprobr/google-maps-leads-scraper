@@ -9,7 +9,7 @@
  */
 import { useSyncExternalStore } from "react";
 import type { View } from "@/lib/navigation";
-import { api, onEvent, type Job, type JobSummary } from "@/lib/wails";
+import { api, onEvent, type Job, type JobSummary, type JobWorkLeft } from "@/lib/wails";
 
 export type TileStatus =
   | "queued"
@@ -73,6 +73,8 @@ export interface LiveScanState {
   jobName: string;
   status: string;
   failureReason: string | null;
+  /** What was still open when the job last stopped on its own budget. */
+  left: JobWorkLeft | null;
   resumeAt: string | null;
   keyword: string;
   /** The settings the opened job was started with, to fill the New Scan form. */
@@ -104,6 +106,7 @@ const empty = (): LiveScanState => ({
   jobName: "",
   status: "idle",
   failureReason: null,
+  left: null,
   resumeAt: null,
   keyword: "",
   config: null,
@@ -172,11 +175,35 @@ export const REASON_LABEL: Record<string, string> = {
   "rate-limited": "Google rate-limited this connection (429)",
   "html-block": "Google served a block page",
   "time-limit": "Max job time reached",
+  unfinished: "Stopped with work still queued",
   "browser-crash": "The browser crashed",
   "browser-missing": "No usable browser installed",
   "browser-launch": "The browser could not start (see the log). Resume to try again",
   proxies: "All proxies failed",
 };
+
+/**
+ * How much a job that stopped early still has to do. The minutes cover the
+ * tiles at the pace this run kept; unstarted keywords are not planned yet, so
+ * the figure is labelled as a floor when there are any.
+ */
+export function workLeftLine(left: JobWorkLeft | null): string {
+  if (!left) return "";
+  const count = (v: number, word: string) => `${v} ${v === 1 ? word : word + "s"}`;
+  const parts: string[] = [];
+  if (left.tiles > 0) parts.push(`${count(left.tiles, "tile")} to search`);
+  if (left.places > 0) parts.push(`${count(left.places, "lead")} to enrich`);
+  if (left.keywords > 0) parts.push(`${count(left.keywords, "keyword")} not started`);
+  if (parts.length === 0) return "";
+  if (left.minutes === null || left.paceSec === null) return `${parts.join(", ")}.`;
+  const mins =
+    left.minutes >= 60
+      ? `${Math.floor(left.minutes / 60)}h ${left.minutes % 60}m`
+      : `${left.minutes}m`;
+  return `${parts.join(", ")} — ${left.keywords > 0 ? "at least" : "about"} ${mins} more at ${
+    left.paceSec
+  }s per tile.`;
+}
 
 /** Tile counts by status, derived from tiles (never drifts on replan/resume). */
 export function tileCounts(tiles: Map<string, LiveTile>): Record<string, number> {
@@ -242,6 +269,7 @@ export function trackJob(jobId: string, name = ""): void {
     if (j && state.jobId === jobId && j.status !== state.status) {
       state.status = j.status;
       state.failureReason = j.data?.failure_reason ?? null;
+      state.left = j.data?.left ?? null;
       commit();
     }
   });
@@ -274,6 +302,7 @@ export async function openJob(job: Job, origin: View | null = null): Promise<voi
     jobName: job.name,
     status: job.status,
     failureReason: job.data?.failure_reason ?? null,
+    left: job.data?.left ?? null,
     resumeAt: job.data?.resume_at ?? null,
     keyword: job.data?.keywords?.[0] ?? "",
     config: job.data ?? null,
@@ -562,6 +591,7 @@ export function startLiveScanListener(): void {
         const j = jobs.find((x) => x.id === d.id);
         if (j && state.jobId === d.id) {
           state.failureReason = j.data?.failure_reason ?? null;
+          state.left = j.data?.left ?? null;
           state.resumeAt = j.data?.resume_at ?? state.resumeAt;
           commit();
         }

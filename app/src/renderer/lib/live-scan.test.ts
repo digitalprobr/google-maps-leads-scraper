@@ -5,6 +5,7 @@ import {
   getLiveScanState,
   openJob,
   upsertLiveLead,
+  workLeftLine,
   type LiveLead,
 } from "./live-scan";
 import type { Job, LeadPoint, TileRow } from "./wails";
@@ -198,5 +199,38 @@ describe("openJob and clearIdleLiveScan", () => {
     await openJob(sampleJob("live", "running"), "jobs");
     clearIdleLiveScan();
     expect(getLiveScanState().jobId).toBe("live");
+  });
+});
+
+describe("workLeftLine", () => {
+  it("spells out the remaining work and the pace it was measured at", () => {
+    expect(workLeftLine({ tiles: 18, keywords: 0, places: 41, paceSec: 33, minutes: 10 })).toBe(
+      "18 tiles to search, 41 leads to enrich — about 10m more at 33s per tile."
+    );
+  });
+
+  it("calls the estimate a floor while keywords were never reached", () => {
+    expect(workLeftLine({ tiles: 18, keywords: 2, places: 0, paceSec: 33, minutes: 10 })).toBe(
+      "18 tiles to search, 2 keywords not started — at least 10m more at 33s per tile."
+    );
+  });
+
+  it("says what is left without an estimate when the run was too short to pace", () => {
+    expect(workLeftLine({ tiles: 1, keywords: 0, places: 0, paceSec: null, minutes: null })).toBe(
+      "1 tile to search."
+    );
+  });
+
+  it("keeps a long estimate readable in hours", () => {
+    expect(workLeftLine({ tiles: 90, keywords: 0, places: 0, paceSec: 60, minutes: 90 })).toBe(
+      "90 tiles to search — about 1h 30m more at 60s per tile."
+    );
+  });
+
+  it("stays silent when nothing was recorded or nothing is left", () => {
+    expect(workLeftLine(null)).toBe("");
+    expect(workLeftLine({ tiles: 0, keywords: 0, places: 0, paceSec: null, minutes: null })).toBe(
+      ""
+    );
   });
 });

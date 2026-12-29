@@ -104,19 +104,23 @@ export function MapView({ onNavigate }: MapViewProps) {
   );
   const [showGrid, setShowGrid] = useState(true);
 
-  // Start new scans with the default request method from Settings → Plugins,
-  // unless the user already picked one in this form.
+  // Start new scans with the defaults from Settings → Plugins (request method and
+  // proxy pool), unless the user already set them in this form.
   useEffect(() => {
     let cancelled = false;
     api
       .getPluginSettings()
       .then((s) => {
         if (cancelled) return;
-        setForm((f) =>
-          f.searchTransport === DEFAULT_FORM.searchTransport
-            ? { ...f, searchTransport: s.searchTransport }
-            : f
-        );
+        setForm((f) => ({
+          ...f,
+          ...(f.searchTransport === DEFAULT_FORM.searchTransport
+            ? { searchTransport: s.searchTransport }
+            : {}),
+          ...(f.proxies === DEFAULT_FORM.proxies && s.defaultProxies.length
+            ? { proxies: s.defaultProxies.join("\n") }
+            : {}),
+        }));
       })
       .catch(() => {});
     return () => {

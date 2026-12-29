@@ -35,12 +35,13 @@ import { SlotQueue } from "./slot-queue";
 import type { SelectorTelemetry } from "./telemetry";
 import { TileLog } from "./tile-log";
 import { scrapeWebsiteData, type WebsiteData } from "./website-scraper";
+import { workLeft } from "./work-left";
 import { moduleLogger } from "../logger";
 import { patchrightChrome } from "../plugins/browser-engines";
 import { resolveBrowserEngine, resolveHttpClient } from "../plugins/registry";
 import type { PluginSettings } from "../plugins/settings";
 import type { BrowserEnginePlugin, EngineBrowser, HttpSession } from "../plugins/types";
-import type { JobRecord, JobStore } from "../store/jobs";
+import type { JobRecord, JobStore, JobWorkLeft } from "../store/jobs";
 import type { ReviewStore } from "../store/reviews";
 import { placeKey, type ScanStore } from "../store/scan-store";
 import type { WebsiteFetchStatus } from "./website-status";
@@ -333,6 +334,9 @@ export class ScraperEngine {
     let pipeline: LeadPipeline<LeadItem> | null = null;
     let blocked: BlockedError | null = null;
     let incomplete = false;
+    let keywordsLeft = 0;
+    let outOfTime = false;
+    let leftAtStop: JobWorkLeft | null = null;
     let finishedNormally = false;
 
     log.info(
@@ -340,7 +344,7 @@ export class ScraperEngine {
     );
 
     try {
-      this.jobStore?.updateData(jobId, { failure_reason: null, resume_at: null });
+      this.jobStore?.updateData(jobId, { failure_reason: null, resume_at: null, left: null });
       this.emitStatus(jobId, "running");
       if (!resume || !fs.existsSync(csvPath)) await initCsvFile(csvPath);
       store?.requeueInterruptedTiles(jobId);
@@ -363,10 +367,13 @@ export class ScraperEngine {
         data.reviews_after || data.reviews_before
           ? { after: data.reviews_after, before: data.reviews_before }
           : undefined;
-      const deadline = Date.now() + maxTimeSec * 1000;
+      const runStart = Date.now();
+      const deadline = runStart + maxTimeSec * 1000;
 
       // ── Proxies ──────────────────────────────────────────────────────
-      let proxies: string[] = data.proxies || [];
+      // A job that never named proxies — a campaign chunk, an agent-started scan —
+      // takes the pool from Settings. One whose box was cleared stays direct.
+      let proxies: string[] = data.proxies ?? settings?.defaultProxies ?? [];
       if (proxies.length > 0) {
         this.emit("proxy:health", { jobId, total: proxies.length, healthy: 0 });
         const checks = await checkProxies(proxies);
@@ -508,8 +515,14 @@ export class ScraperEngine {
       }
 
       // ── Keywords ─────────────────────────────────────────────────────
+      const tilesAtStart = store ? store.summary(jobId).tilesDone : 0;
       for (let ki = 0; ki < keywords.length; ki++) {
-        if (signal.aborted || Date.now() > deadline) break;
+        if (signal.aborted || Date.now() > deadline) {
+          // Keywords past this point never got a grid planned, so the tile count
+          // alone cannot see them as work left.
+          if (!signal.aborted) keywordsLeft = keywords.length - ki;
+          break;
+        }
         const keyword = keywords[ki]!;
         if (delaySec > 0 && ki > 0) await pacedDelay(Math.max(1, delaySec / 2), delaySec);
         this.emit("scrape:progress", {
@@ -604,6 +617,15 @@ export class ScraperEngine {
       reportStats(pipeline.stats, true);
       if (Date.now() > deadline && store && store.pendingPlaces(jobId).length > 0)
         incomplete = true;
+      outOfTime = Date.now() > deadline;
+      if (incomplete && store) {
+        leftAtStop = workLeft({
+          tilesDoneAtStart: tilesAtStart,
+          summary: store.summary(jobId),
+          keywordsLeft,
+          runSeconds: Math.round((Date.now() - runStart) / 1000),
+        });
+      }
       finishedNormally = true;
     } catch (err: unknown) {
       if (err instanceof BlockedError) {
@@ -680,7 +702,10 @@ export class ScraperEngine {
       this.emit("job:cancelled", jobId);
     } else if (incomplete) {
       // Time limit or unfinished tiles: keep it resumable rather than "completed".
-      this.jobStore?.updateData(jobId, { failure_reason: "time-limit" });
+      this.jobStore?.updateData(jobId, {
+        failure_reason: outOfTime ? "time-limit" : "unfinished",
+        left: leftAtStop,
+      });
       this.emitStatus(jobId, "paused");
     } else {
       this.emitStatus(jobId, "completed");

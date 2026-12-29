@@ -50,6 +50,7 @@ export type {
   PluginSettings,
   JobData,
   JobSummary,
+  JobWorkLeft,
   HealthSummary,
   LeadPoint,
   ProxyHealthInfo,
