@@ -58,6 +58,9 @@ const api: ApiInterface = {
   getMcpToken: () => ipcRenderer.invoke("mcp:token"),
   regenerateMcpToken: () => ipcRenderer.invoke("mcp:regenerateToken"),
 
+  exportTransfer: (opts) => ipcRenderer.invoke("transfer:export", opts),
+  importTransfer: () => ipcRenderer.invoke("transfer:import"),
+
   onEvent: (event, callback) => {
     const handler = (_e: Electron.IpcRendererEvent, ...args: unknown[]) => callback(...args);
     ipcRenderer.on(event, handler);

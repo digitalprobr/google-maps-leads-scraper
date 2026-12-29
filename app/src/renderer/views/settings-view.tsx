@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import kasaroMark from "@/assets/kasaro-mark.svg";
 import { PluginsSettings } from "@/components/plugins-settings";
+import { TransferCard } from "@/components/transfer-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -276,6 +277,9 @@ export function SettingsView() {
               </Button>
             </CardContent>
           </Card>
+
+          {/* One file out, one file in — the scans continue on the other machine */}
+          <TransferCard />
 
           {/* Updates */}
           <Card>

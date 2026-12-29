@@ -39,6 +39,7 @@ A real run: `cafes in Dubai`, 2.5 km, Quick strategy gave **224 unique leads, 88
 - **Full details from one request.** Name, phone, website, address, coordinates, rating, hours, category and place ID come from the search response. No page-by-page visiting.
 - **Emails from the business's own site.** `mailto:` links, visible text, JSON-LD, Cloudflare-obfuscated addresses, `/contact` and `/team` pages, and an MX check on the domain.
 - **Never loses progress.** Every tile and lead is checkpointed to SQLite as it arrives. Pause, close the app, crash, or reboot: Resume picks up at the last finished tile.
+- **Finishes on another computer if it has to.** One file from **Settings** carries the jobs, their checkpoints, their leads and their settings to a second machine, where every unfinished scan is waiting on a Resume click.
 - **Knows why a tile failed.** Each search is classified (ok, empty, consent, 429, CAPTCHA, block page, network) and the job pauses and resumes itself when Google pushes back.
 - **Real browser fingerprint.** Uses your installed Google Chrome through Patchright (a patched Playwright that drops the usual automation leaks), with an optional Chrome-TLS HTTP client (impit) that needs no browser process.
 - **Campaigns for whole cities.** Outline a place, see the chunk count and time estimate before anything starts, and export one de-duplicated CSV.
@@ -127,6 +128,17 @@ You can also group scans you already made: in **Jobs**, tick two or more and pre
 Scans run as many at a time as **Settings → Plugins → Scans at once** allows (default 1), so a long list does not overload your computer or make Google push back sooner.
 
 A whole province is far too many searches: the app refuses an area that needs more than 200 chunks. Start with a city, check the results, then add the larger towns. [How campaigns work, and their limits](docs/CAMPAIGNS_PLAN.md).
+
+## Move a scan to another computer
+
+A long campaign does not have to finish on the machine it started on. **Settings → Create Transfer File** writes every job, its tile-by-tile checkpoint, its leads and result files, its campaigns and the plugin settings into **one `.gmt` file** — carry it on a USB stick, AirDrop it, or put it in a shared folder. The databases are copied while the app runs, so a scan does not have to be stopped for the file to be written.
+
+On the other computer: **Settings → Restore from Transfer File**, pick the file, and every unfinished job is waiting in **Jobs**. Press Resume and the checkpoint decides what is left — tiles already searched are not paid for twice, and the job's CSV keeps appending where it stopped.
+
+- **Nothing here is overwritten.** A restore merges row by row, so a job that already exists on this machine keeps its own progress. The report says which jobs were already there.
+- **Nothing starts scraping on its own.** A scan the old machine left running arrives as `interrupted` with its auto-resume time cleared: opening a file never sends traffic from a new IP without a click.
+- **Secrets stay behind.** The Kasaro key, the MCP token and exporter passwords are sealed by the machine that wrote them, so they are not in the file — paste them again on the other machine before resuming. Saved proxy pools and each job's own proxy list *are* in the file, credentials included, so treat it like a password.
+- **Two choices when writing.** Result files (each job's CSV and tile log) travel by default. The warmed browser identities per exit IP do not — tick them and the other machine skips warming up, but whoever holds the file then holds those Google sessions.
 
 ## Plugins and exporters
 

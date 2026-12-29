@@ -106,11 +106,20 @@ export const RenameJobSchema = z.object({
 });
 
 export const CampaignIdSchema = z.string().uuid("Invalid campaign ID");
-
 export const RenameCampaignSchema = z.object({
   id: CampaignIdSchema,
   name: z.string().trim().min(1, "Give the campaign a name").max(150),
 });
+
+// ─── Transfer to another machine ────────────────────────────────────────────
+
+/** Only the optional extras are chosen from the page; the paths come from dialogs. */
+export const TransferExportSchema = z.object({
+  includeResults: z.boolean().default(true),
+  includeIdentities: z.boolean().default(false),
+});
+
+export type TransferExportInput = z.infer<typeof TransferExportSchema>;
 
 // ─── Duration parsing ───────────────────────────────────────────────────────
 

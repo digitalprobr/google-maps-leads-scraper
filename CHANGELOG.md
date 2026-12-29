@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **One file to another machine, and the scans carry on there.** Settings has a **Move to Another Machine** card. _Create Transfer File_ writes every job, its tile-by-tile checkpoint, its leads and result CSVs, the campaigns and the plugin settings into one `.gmt` file through the save dialog — USB stick, AirDrop or a cloud folder all carry it. The databases are copied with SQLite's online backup, so a scan may keep running while the file is written. On the other computer, _Restore from Transfer File_ merges the file in and never overwrites what is already there, and every unfinished job is waiting in Jobs: a scan the old machine left running arrives as `interrupted` with its auto-resume time dropped, so nothing starts scraping from a new IP just because a file was opened. Press Resume and the checkpoint says what is left — tiles already searched are not paid for twice and the CSV keeps appending where it stopped. Secrets are the one thing that cannot follow: the Kasaro key, the MCP token and exporter tokens are sealed by the machine that wrote them, so they are stripped on the way out and the restore tells you to paste them again. **Result files** is on by default; **Browser identities** (the warm Google cookie jars per exit) is off by default because whoever holds the file then holds those sessions. Note that saved proxy pools and each job's own proxy list do travel with the file, credentials included — treat it like a password.
+
 ## [2.7.0] - 2026-12-30
 
 ### Added

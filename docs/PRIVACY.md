@@ -17,6 +17,8 @@ The headless `mapreach` command keeps its own database, at `~/.mapreach/mapreach
 
 To remove your jobs, leads and exports, quit the app and delete that folder.
 
+**The transfer file only exists when you ask for it.** Settings → *Create Transfer File* writes one `.gmt` where you choose, holding the four databases, the result files, the browser identities you ticked and `plugins.json`. Nothing is sent anywhere by the app; moving that file is your own action. Two things follow from that: keychain-sealed secrets (the Kasaro key, the MCP token, exporter passwords) are stripped, because another machine could not open them anyway, and **saved proxy pools and each job's proxy list are written in plain text**, because they live in `jobs.db` and the resumed scan needs them. Treat the file like a password, and delete it once the other machine is running.
+
 ## Where the app sends requests
 
 | Destination | When | What is sent |

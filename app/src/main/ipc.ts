@@ -25,13 +25,21 @@ import {
   JobIdSchema,
   RenameCampaignSchema,
   RenameJobSchema,
+  TransferExportSchema,
 } from "./schemas";
 import { CampaignStore } from "./store/campaigns";
 import { SATURATION_MIN_IN_TILE } from "./scraper/grid-scan";
 import { MAX_RESULTS_PER_SEARCH } from "./scraper/search-job";
 import { leadSource, runExport } from "./plugins/export-runner";
 import { getExporter, getInstallable, listPlugins, resolveBrowserEngine } from "./plugins/registry";
-import { PluginSettingsStore, type Cipher, type PluginSettings } from "./plugins/settings";
+import {
+  PluginSettingsStore,
+  SECRET_MASK,
+  type Cipher,
+  type PluginSettings,
+} from "./plugins/settings";
+import { BUNDLE_EXTENSION } from "./transfer/bundle";
+import { TransferService } from "./transfer/service";
 import { identityContextOptions } from "./scraper/browser";
 import { runDetectors, type DetectorReport } from "./scraper/detectors";
 import {
@@ -790,6 +798,74 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
           ? "bundled"
           : "missing",
     };
+  });
+
+  // ─── Transfer to another machine ────────────────────────────────────────────
+
+  /**
+   * One file with the jobs, checkpoints, results files and settings, so a scan
+   * paused here can be resumed on another computer. Keychain-sealed secrets are
+   * left out by the service: they cannot be opened anywhere else.
+   */
+  const transfer = new TransferService({
+    dataDir: DATA_DIR,
+    appVersion: app.getVersion(),
+    settings: {
+      getPublic: () => pluginSettings!.getPublic(),
+      update: (patch) => pluginSettings!.update(patch),
+      secretMask: SECRET_MASK,
+      secretFieldsFor: (id) =>
+        getExporter(id)
+          ?.configFields.filter((f) => f.type === "secret")
+          .map((f) => f.key) ?? [],
+    },
+    // A scan writing rows right now is the one thing that makes a copy inexact.
+    runningJobs: () => jobStore!.all().filter((j) => j.status === "running").length,
+    onProgress: (p) => emit(getWindow(), "transfer:progress", p),
+  });
+
+  /** Asks where to write; null when the user cancels the dialog. */
+  ipcMain.handle("transfer:export", async (_e, req) => {
+    const win = getWindow();
+    if (!win) throw new Error("No window to ask where to save the transfer file");
+    const opts = TransferExportSchema.parse(req ?? {});
+    const picked = await dialog.showSaveDialog(win, {
+      title: "Save a transfer file",
+      message: "Move this machine's jobs, checkpoints and settings into one file.",
+      defaultPath: transfer.suggestedFileName,
+      filters: [
+        { name: "Leads Scraper Transfer", extensions: [BUNDLE_EXTENSION] },
+        { name: "All Files", extensions: ["*"] },
+      ],
+    });
+    if (!picked.filePath) return null;
+    const summary = await transfer.exportTo(picked.filePath, opts);
+    log.info(
+      `Transfer file written: ${summary.file} (${summary.counts.jobs} jobs, ${summary.bytes} bytes)`
+    );
+    return summary;
+  });
+
+  /** Asks which file; merges into this machine and returns what it did. */
+  ipcMain.handle("transfer:import", async () => {
+    const win = getWindow();
+    if (!win) throw new Error("No window to ask which transfer file to open");
+    const picked = await dialog.showOpenDialog(win, {
+      title: "Restore a transfer file",
+      buttonLabel: "Restore",
+      filters: [
+        { name: "Leads Scraper Transfer", extensions: [BUNDLE_EXTENSION] },
+        { name: "All Files", extensions: ["*"] },
+      ],
+      properties: ["openFile"],
+    });
+    const file = picked.filePaths[0];
+    if (!file) return null;
+    const summary = await transfer.importFrom(file);
+    log.info(
+      `Transfer restored: ${summary.newJobs} jobs, ${summary.resumeReady} ready to resume from ${file}`
+    );
+    return summary;
   });
 
   ipcMain.handle("app:checkUpdate", async () => {

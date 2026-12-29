@@ -26,6 +26,7 @@ import type {
   ScrapeRequest,
   SelectorStat,
   TileRow,
+  TransferImportSummary,
 } from "../../preload/api-types";
 
 export type {
@@ -62,6 +63,10 @@ export type {
   ScrapeRequest,
   SelectorStat,
   TileRow,
+  TransferCounts,
+  TransferExportSummary,
+  TransferImportSummary,
+  TransferProgress,
 } from "../../preload/api-types";
 
 declare global {
@@ -159,6 +164,10 @@ export const api = {
   getMcpStatus: (): Promise<McpStatus> => callApi((a) => a.getMcpStatus()),
   getMcpToken: (): Promise<string> => callApi((a) => a.getMcpToken()),
   regenerateMcpToken: (): Promise<McpStatus> => callApi((a) => a.regenerateMcpToken()),
+
+  exportTransfer: (opts?: { includeResults?: boolean; includeIdentities?: boolean }) =>
+    callApi((a) => a.exportTransfer(opts)),
+  importTransfer: (): Promise<TransferImportSummary | null> => callApi((a) => a.importTransfer()),
 };
 
 /** Secret fields come back from getPluginSettings masked as this value. */
