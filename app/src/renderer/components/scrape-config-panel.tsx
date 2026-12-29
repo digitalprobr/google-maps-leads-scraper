@@ -33,6 +33,13 @@ export interface ScrapeFormState {
   maxTime: string;
   delay: number;
   proxies: string;
+  /**
+   * False while the box still holds what New Scan opened it with, so the job
+   * names no proxies at all and follows Settings → Proxies — pasted pool or
+   * Kasaro key. Typing anything, including emptying it, is a choice: that job
+   * runs on exactly these lines.
+   */
+  proxiesTouched: boolean;
   strategy: string;
   monitorReviews: boolean;
   /** Visit each place page (owner, review snippets, rating breakdown) — slow. */
@@ -60,6 +67,7 @@ export const DEFAULT_FORM: ScrapeFormState = {
   maxTime: "15m",
   delay: 3,
   proxies: "",
+  proxiesTouched: false,
   strategy: "standard",
   monitorReviews: false,
   placePages: false,
@@ -122,6 +130,8 @@ interface ScrapeConfigPanelProps {
   starting: boolean;
   /** A scan is in progress — block starting another one. */
   running?: boolean;
+  /** What an untouched box means here, e.g. "Kasaro: 4 sessions in US". */
+  proxyDefaultNote?: string | null;
 }
 
 /** A short note under a field. `warn` is an orange wash, per the state contract. */
@@ -183,6 +193,7 @@ export function ScrapeConfigPanel({
   onSubmit,
   starting,
   running,
+  proxyDefaultNote,
 }: ScrapeConfigPanelProps) {
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -504,20 +515,39 @@ export function ScrapeConfigPanel({
 
         <Section step={4} title="Proxies" defaultOpen={false}>
           <div className="space-y-1.5">
+            {proxyDefaultNote && (
+              <div className="flex items-start gap-2.5">
+                <Checkbox
+                  id="proxies-follow"
+                  checked={!form.proxiesTouched}
+                  onCheckedChange={(v) => onChange({ proxiesTouched: v !== true })}
+                  className="mt-0.5"
+                />
+                <Label
+                  htmlFor="proxies-follow"
+                  className="cursor-pointer text-xs font-normal leading-snug"
+                >
+                  Use the Settings pool: {proxyDefaultNote}
+                </Label>
+              </div>
+            )}
             <FieldLabel htmlFor="proxies">Proxy list, one per line</FieldLabel>
             <Textarea
               id="proxies"
               rows={3}
               placeholder={"socks5://127.0.0.1:9050\nhttp://user:pass@proxy:8080"}
               value={form.proxies}
-              onChange={(e) => onChange({ proxies: e.target.value })}
+              onChange={(e) => onChange({ proxies: e.target.value, proxiesTouched: true })}
               className="text-xs"
             />
-            <ProxyIndicator proxyText={form.proxies} />
+            <ProxyIndicator
+              proxyText={form.proxies}
+              defaultNote={form.proxiesTouched ? null : proxyDefaultNote}
+            />
             <Hint>
               Long scans can trigger Google rate limits. Rotating residential proxies keep the grid
-              running; each one is health-checked before the job starts. A new scan opens with the
-              pool from Settings → Proxies; clearing it here scans this job direct.
+              running; each one is health-checked before the job starts. What you type here is for
+              this job only, and an empty box that you typed into scans it direct.
             </Hint>
           </div>
         </Section>

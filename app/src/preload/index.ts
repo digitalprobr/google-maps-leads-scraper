@@ -49,6 +49,7 @@ const api: ApiInterface = {
   listPlugins: () => ipcRenderer.invoke("plugins:list"),
   getPluginSettings: () => ipcRenderer.invoke("plugins:settings"),
   savePluginSettings: (patch) => ipcRenderer.invoke("plugins:save", patch),
+  connectKasaro: () => ipcRenderer.invoke("plugins:kasaro-connect"),
   exportWith: (jobId, exporterId) => ipcRenderer.invoke("plugins:export", jobId, exporterId),
   runDetectors: () => ipcRenderer.invoke("plugins:detectors"),
   installPlugin: (id) => ipcRenderer.invoke("plugins:install", id),

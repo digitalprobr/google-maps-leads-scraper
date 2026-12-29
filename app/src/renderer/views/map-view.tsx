@@ -103,6 +103,8 @@ export function MapView({ onNavigate }: MapViewProps) {
       : DEFAULT_FORM
   );
   const [showGrid, setShowGrid] = useState(true);
+  /** What an untouched proxy box means here, once Settings have been read. */
+  const [proxyNote, setProxyNote] = useState<string | null>(null);
 
   // Start new scans with the defaults from Settings → Plugins (request method and
   // proxy pool), unless the user already set them in this form.
@@ -112,6 +114,16 @@ export function MapView({ onNavigate }: MapViewProps) {
       .getPluginSettings()
       .then((s) => {
         if (cancelled) return;
+        // Same order the engine uses: a pasted pool first, then the Kasaro key.
+        setProxyNote(
+          s.defaultProxies.length
+            ? `${s.defaultProxies.length} saved proxies`
+            : s.kasaro.enabled && s.kasaro.key
+              ? `${s.kasaro.sessions} Kasaro sessions${
+                  s.kasaro.target ? ` in ${s.kasaro.target}` : ""
+                }`
+              : null
+        );
         setForm((f) => ({
           ...f,
           ...(f.searchTransport === DEFAULT_FORM.searchTransport
@@ -262,7 +274,10 @@ export function MapView({ onNavigate }: MapViewProps) {
         fast_mode: form.fastMode,
         radius: form.radius || 10000,
         max_time: form.maxTime || "10m",
-        proxies: form.proxies || "",
+        // Untouched box: name no proxies so the job follows Settings →
+        // Proxies (pasted pool or Kasaro). Typing, including clearing, is a
+        // choice this job keeps to itself.
+        ...(form.proxiesTouched ? { proxies: form.proxies } : {}),
         delay: form.delay || 0,
         strategy: form.strategy || "standard",
         monitor_reviews: form.monitorReviews,
@@ -291,6 +306,7 @@ export function MapView({ onNavigate }: MapViewProps) {
           onSubmit={handleStart}
           starting={startScrape.isPending}
           running={live.status === "running" || live.status === "pending"}
+          proxyDefaultNote={proxyNote}
         />
       ) : (
         <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r bg-background py-3">

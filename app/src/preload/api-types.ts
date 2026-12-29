@@ -137,7 +137,8 @@ export interface ScrapeRequest {
   fast_mode: boolean;
   radius: number;
   max_time: string;
-  proxies: string;
+  /** Absent leaves the job following Settings → Proxies (pasted pool or Kasaro); "" scans direct. */
+  proxies?: string;
   delay: number;
   strategy: string;
   monitor_reviews: boolean;
@@ -234,6 +235,19 @@ export interface PluginInfo {
 
 export type ExporterConfig = Record<string, string | number | boolean | undefined>;
 
+/**
+ * A Kasaro key standing in for a pasted pool. `key` comes back as SECRET_MASK
+ * once one is saved, and sending that mask back keeps the stored secret.
+ */
+export interface KasaroSettings {
+  enabled: boolean;
+  key: string;
+  /** "US", "US,GB", "US-IL" or "region:EU"; empty is anywhere. */
+  target: string;
+  /** Sticky sessions a job gets (1 to 8). */
+  sessions: number;
+}
+
 export interface PluginSettings {
   googleBrowser: string;
   enrichBrowser: string;
@@ -241,10 +255,28 @@ export interface PluginSettings {
   searchTransport: "api" | "page" | "impit";
   /** Proxies used by a job that never named any of its own (campaigns, agent scans). */
   defaultProxies: string[];
+  /** A Kasaro key that builds the pool when no proxies were pasted. */
+  kasaro: KasaroSettings;
   exporters: Record<string, { config: ExporterConfig; autoOnComplete: boolean }>;
   mcp: { enabled: boolean; port: number; token: string; allowControl: boolean };
   /** How many scans run at the same time (1 to 8); the rest wait in line. */
   maxConcurrentJobs: number;
+}
+
+/**
+ * What the Kasaro connect found: one request through each session a job built
+ * from the saved key would get. The key never crosses to the renderer.
+ */
+export interface KasaroConnect {
+  /** The first session's username, without the key, so it can be shown. */
+  example: string;
+  sessions: number;
+  healthy: number;
+  /** Failure counts by reason ("auth", "blocked", "unreachable"). */
+  reasons: Record<string, number>;
+  /** The gateway's own cause from `Proxy-Status`, when it named one. */
+  detail: string;
+  slowestMs: number;
 }
 
 /**
@@ -472,6 +504,8 @@ export interface ApiInterface {
   listPlugins(): Promise<PluginInfo[]>;
   getPluginSettings(): Promise<PluginSettings>;
   savePluginSettings(patch: Partial<PluginSettings>): Promise<PluginSettings>;
+  /** Send one request through each session the saved key would build. */
+  connectKasaro(): Promise<KasaroConnect>;
   /** Export a job with a plugin; null when the user cancelled the save dialog. */
   exportWith(jobId: string, exporterId: string): Promise<ExportResult | null>;
   runDetectors(): Promise<DetectorReport>;

@@ -13,6 +13,12 @@ export interface ProxyCheck {
   ok: boolean;
   reason?: "bad-format" | "auth" | "blocked" | "unreachable";
   latencyMs?: number;
+  /**
+   * What the gateway itself said, from `Proxy-Status` — Kasaro names the cause
+   * there (`key_revoked`, `spend_limit_reached`, `no_exit_available`), and
+   * "auth" or "blocked" alone would hide it.
+   */
+  detail?: string;
 }
 
 /**
@@ -26,6 +32,15 @@ export async function filterHealthyProxies(
 ): Promise<string[]> {
   const checks = await checkProxies(proxies, timeoutMs);
   return checks.filter((c) => c.ok).map((c) => c.proxy);
+}
+
+/**
+ * The gateway's own reason, out of a `Proxy-Status` header such as
+ * `proxy; details="key_revoked"`. Empty when the proxy says nothing.
+ */
+function proxyStatus(res: { headers(): Record<string, string> }): string {
+  const header = res.headers()["proxy-status"] ?? "";
+  return (header.match(/details="?([A-Za-z_]+)"?/)?.[1] ?? header).slice(0, 120);
 }
 
 export async function checkProxies(proxies: string[], timeoutMs = 12000): Promise<ProxyCheck[]> {
@@ -54,9 +69,10 @@ export async function checkProxy(raw: string, timeoutMs = 12000): Promise<ProxyC
     const status = res.status();
     const latencyMs = Date.now() - started;
     if (status === 204) return { proxy: raw, ok: true, latencyMs };
-    if (status === 407) return { proxy: raw, ok: false, reason: "auth", latencyMs };
+    const detail = proxyStatus(res);
+    if (status === 407) return { proxy: raw, ok: false, reason: "auth", latencyMs, detail };
     // 302 to /sorry/, 403, 429: the exit IP is already flagged by Google.
-    return { proxy: raw, ok: false, reason: "blocked", latencyMs };
+    return { proxy: raw, ok: false, reason: "blocked", latencyMs, detail };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { proxy: raw, ok: false, reason: /407|auth/i.test(msg) ? "auth" : "unreachable" };

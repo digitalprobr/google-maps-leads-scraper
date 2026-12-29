@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fietsmakerij Van Dijk — Utrecht</title>
+    <style>
+      .lazy-hidden {
+        visibility: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p>Bike repair in Ondiep since 1994. Walk in, or phone <span id="tel">030 276 88 14</span>.</p>
+      <p id="hours" class="lazy-hidden">Open Tue–Sat 08:30–18:00, closed Wed morning.</p>
+      <p><a href="/contact">Contact</a></p>
+    </main>
+    <script type="application/json" id="hydrate-plan">
+      [{ "at": 200, "show": "#hours" }]
+    </script>
+    <script>
+      /* Timing fixture, not a yield one: the opening hours sit in the HTML from
+         the start, so this only proves that flipping a visibility class counts
+         as the document still working — a wait watching childList alone would
+         have returned at 400 ms, before the flip. */
+      (function () {
+        var plan = JSON.parse(document.getElementById("hydrate-plan").textContent);
+        window.__bloodPlan = plan;
+        plan.forEach(function (step) {
+          if (step.every) {
+            var n = 0;
+            setInterval(function () {
+              var t = document.querySelector(step.into);
+              if (t) t.textContent = "tick " + n++;
+            }, step.every);
+            return;
+          }
+          setTimeout(function () {
+            if (step.html) document.querySelector(step.into).insertAdjacentHTML("beforeend", step.html);
+            if (step.show) document.querySelector(step.show).removeAttribute("class");
+          }, step.at);
+        });
+      })();
+    </script>
+  </body>
+</html>

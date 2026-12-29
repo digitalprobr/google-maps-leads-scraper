@@ -34,6 +34,14 @@ import { getExporter, getInstallable, listPlugins, resolveBrowserEngine } from "
 import { PluginSettingsStore, type Cipher, type PluginSettings } from "./plugins/settings";
 import { identityContextOptions } from "./scraper/browser";
 import { runDetectors, type DetectorReport } from "./scraper/detectors";
+import {
+  kasaroProxies,
+  kasaroSessions,
+  KASARO_PROBE_ID,
+  MAX_KASARO_SESSIONS,
+  targetClauses,
+} from "./scraper/kasaro";
+import { checkProxies } from "./scraper/proxy";
 import { startMcpHttpServer, type McpHttpHandle } from "./mcp/http-server";
 import type { McpBackend } from "./mcp/tools";
 import { moduleLogger } from "./logger";
@@ -134,7 +142,9 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     telemetry,
     reviewStore,
     scanStore,
-    () => pluginSettings?.getPublic() ?? null
+    () => pluginSettings?.getPublic() ?? null,
+    // Opened per job, never at startup: the key lives behind the OS keychain.
+    () => pluginSettings?.kasaroRoute() ?? null
   );
   engine.setMaxConcurrent(pluginSettings.getPublic().maxConcurrentJobs);
 
@@ -575,10 +585,45 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
         patch.defaultProxies.some((p) => typeof p !== "string"))
     )
       throw new Error("Default proxies must be a list of proxy URLs");
+    const kas = patch.kasaro;
+    if (kas !== undefined) {
+      if (kas.key !== undefined && typeof kas.key !== "string")
+        throw new Error("The Kasaro key must be text");
+      if (
+        kas.sessions !== undefined &&
+        (!Number.isInteger(kas.sessions) || kas.sessions < 1 || kas.sessions > MAX_KASARO_SESSIONS)
+      )
+        throw new Error(`Kasaro sessions must be a whole number from 1 to ${MAX_KASARO_SESSIONS}`);
+      // Rejected here rather than at job start, so a typo never costs a run.
+      if (kas.target) targetClauses(kas.target);
+    }
     const saved = pluginSettings!.update(patch);
     if (jobs !== undefined) engine?.setMaxConcurrent(saved.maxConcurrentJobs);
     if (patch.mcp) await applyMcpSettings();
     return saved;
+  });
+
+  /**
+   * Connect the way a job does: build the sessions this key would get and send
+   * one request through each of them. One lucky route proves little, so the
+   * answer is how many came back clean and what the gateway said about the rest.
+   */
+  ipcMain.handle("plugins:kasaro-connect", async () => {
+    const route = pluginSettings?.kasaroRoute();
+    if (!route) throw new Error("Kasaro is switched off. Turn it on and save a key first.");
+    const names = kasaroSessions(route, KASARO_PROBE_ID);
+    const checks = await checkProxies(kasaroProxies(route, KASARO_PROBE_ID));
+    const reasons: Record<string, number> = {};
+    for (const c of checks)
+      if (!c.ok) reasons[c.reason ?? "unreachable"] = (reasons[c.reason ?? "unreachable"] ?? 0) + 1;
+    return {
+      example: names[0] ?? "",
+      sessions: checks.length,
+      healthy: checks.filter((c) => c.ok).length,
+      reasons,
+      detail: checks.find((c) => !c.ok && c.detail)?.detail ?? "",
+      slowestMs: Math.max(0, ...checks.map((c) => c.latencyMs ?? 0)),
+    };
   });
 
   ipcMain.handle("plugins:export", async (_e, id: string, exporterId: string) => {

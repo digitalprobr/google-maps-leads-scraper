@@ -18,7 +18,9 @@ export function durationText(seconds: number | undefined): string | undefined {
 
 /**
  * Only the fields the job actually has: anything an older job lacks keeps the
- * form's current value, so a legacy job never blanks a setting.
+ * form's current value, so a legacy job never blanks a setting. Proxies are the
+ * exception — an empty box there silently hands the job a Settings pool, so the
+ * pair is always written.
  */
 export function formFromJob(job: {
   name?: string;
@@ -39,7 +41,15 @@ export function formFromJob(job: {
   const maxTime = durationText(d.max_time);
   if (maxTime) out.maxTime = maxTime;
   if (typeof d.delay === "number") out.delay = d.delay;
-  if (d.proxies?.length) out.proxies = d.proxies.join("\n");
+  // Absent means the job never named proxies and follows Settings → Proxies, so
+  // the form keeps the tick on; a list (even an empty one) is the job's own.
+  if (d.proxies) {
+    out.proxies = d.proxies.join("\n");
+    out.proxiesTouched = true;
+  } else {
+    out.proxies = "";
+    out.proxiesTouched = false;
+  }
   if (d.strategy) out.strategy = d.strategy;
   if (typeof d.monitor_reviews === "boolean") out.monitorReviews = d.monitor_reviews;
   if (typeof d.place_pages === "boolean") out.placePages = d.place_pages;

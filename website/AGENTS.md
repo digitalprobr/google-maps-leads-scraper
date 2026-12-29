@@ -56,7 +56,7 @@ every section shows its finished layout, and the static text in the estimator an
   from `README.md`. The audit form, its fields and `.ct-pair` are gone; the ring and hand behind the heading stayed.
 - `#offices` is **four screenshots** in a 3-column grid (the last cell spans two) instead of five stock photographs.
 - `#sponsor` (new, after `#inventory`) is a **paid placement** for the project's sponsor, not a feature of the app: one
-  `.m-card` plate with `kasaro-logo.svg`, Kasaro's own one-line description, and two links carrying `?ref=abdul` and
+  `.m-card` plate with `kasaro-logo.svg`, Kasaro's own one-line description, and two links carrying `?ref=abdulaziz` and
   `rel="sponsored"`. It is the only band whose claims do not come from this repository — see the sponsor note in
   `CREDITS.md`. Keep the disclosure line, and keep it out of the nav: the nav stays at six links.
 - `#watch` (new, after `#line`) is the scan recording: `assets/scan-tiles.gif` from raw.githubusercontent, a link to

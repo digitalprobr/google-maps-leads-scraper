@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Cafe Marreno — Coffee roastery in Lisbon</title>
+    <meta
+      name="description"
+      content="Small-batch coffee roastery in Príncipe Real, Lisbon. Wholesale beans, cuppings and a neighbourhood counter."
+    />
+  </head>
+  <body>
+    <header><h1>Cafe Marreno</h1><nav><a href="/contact">Contact</a><a href="/team">Team</a></nav></header>
+    <main>
+      <p>
+        We roast on Tuesdays and sell bags across the counter all week. Wholesale orders and cupping
+        sessions are handled by email so the floor stays quiet.
+      </p>
+      <p>Write to <a href="mailto:ola@cafemareno.pt">ola@cafemareno.pt</a> or call
+        <a href="tel:+351213470112">+351 213 470 112</a>.</p>
+    </main>
+    <footer>
+      <p>Rua da Rosa 12, 1200-385 Lisboa · <a href="https://www.instagram.com/cafemareno">Instagram</a></p>
+    </footer>
+    <script type="application/json" id="hydrate-plan">[]</script>
+    <script>
+      /* The harness and a real browser both read this plan; an empty one means
+         the page is complete at load. */
+      (function () {
+        var plan = JSON.parse(document.getElementById("hydrate-plan").textContent);
+        window.__bloodPlan = plan;
+      })();
+    </script>
+  </body>
+</html>

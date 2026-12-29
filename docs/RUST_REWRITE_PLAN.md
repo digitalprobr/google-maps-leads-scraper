@@ -143,7 +143,7 @@ The two load-bearing new facts:
 | 5 | ~21% of tiles outside the circle | ✅ circle clipping |
 | 6 | Grid fully sequential; details/enrichment start only after the whole grid | ⏳ Phase 2 (streaming pipeline) |
 | 7 | Fixed batches of 3 cause head-of-line blocking | ⏳ Phase 2 (worker pool) |
-| 8 | Website enrichment browser-first with fixed 3 s / 1.5 s sleeps | ⏳ Phase 2 (HTTP-first) |
+| 8 | Website enrichment browser-first with fixed 3 s / 1.5 s sleeps | ⏳ Phase 2 (HTTP-first). The Electron side is HTTP-first already, and its browser waits end on a contact value appearing or the document going quiet, capped at the same 3 s / 1.5 s / 1 s ceilings |
 | 9 | **No resume.** Restart marks jobs failed; tile state never persisted | ⏳ Phase 2 (SQLite checkpoint) |
 | 10 | Failed tiles indistinguishable from empty, never retried | ✅ outcomes + end-of-scan retry |
 | 11 | Cancel ignored during cooldowns | ✅ abortable sleeps |

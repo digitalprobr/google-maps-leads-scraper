@@ -1,15 +1,27 @@
-import { Check, Download, FolderOpen, Loader2, Moon, RefreshCw, Sun } from "lucide-react";
+import {
+  Check,
+  Download,
+  ExternalLink,
+  FolderOpen,
+  Loader2,
+  Moon,
+  RefreshCw,
+  Sun,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import kasaroMark from "@/assets/kasaro-mark.svg";
 import { PluginsSettings } from "@/components/plugins-settings";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useTheme } from "@/hooks/use-theme";
 import { api, onEvent } from "@/lib/wails";
-import type { SelectorStat } from "@/lib/wails";
+import type { KasaroConnect, KasaroSettings, SelectorStat } from "@/lib/wails";
 import { cn } from "@/lib/utils";
 
 export function SettingsView() {
@@ -387,7 +399,7 @@ export function SettingsView() {
           <p className="flex items-center justify-center gap-1.5 pb-2 text-center text-xs text-muted-foreground">
             Sponsored by
             <a
-              href="https://kasaro.com/?ref=abdul"
+              href="https://kasaro.com/?ref=abdulaziz"
               target="_blank"
               rel="noreferrer sponsored"
               title="Kasaro residential proxies — referral link"
@@ -412,6 +424,7 @@ function ProxiesCard() {
   const [text, setText] = useState("");
   const [saved, setSaved] = useState("");
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [kasaro, setKasaro] = useState<KasaroSettings | null>(null);
 
   useEffect(() => {
     api.getPluginSettings().then(
@@ -419,6 +432,7 @@ function ProxiesCard() {
         const t = s.defaultProxies.join("\n");
         setText(t);
         setSaved(t);
+        setKasaro(s.kasaro);
         setStatus("ready");
       },
       // Unreadable settings must not invite an edit that would overwrite them.
@@ -432,24 +446,32 @@ function ProxiesCard() {
       .map((p) => p.trim())
       .filter(Boolean);
 
-  const commit = async () => {
-    if (lines(text).join("\n") === lines(saved).join("\n")) return;
+  const commit = async (patch?: Partial<KasaroSettings>) => {
+    if (!patch && lines(text).join("\n") === lines(saved).join("\n")) return;
     try {
-      const s = await api.savePluginSettings({ defaultProxies: lines(text) });
+      const s = await api.savePluginSettings({
+        defaultProxies: lines(text),
+        ...(patch ? { kasaro: { ...kasaro!, ...patch } } : {}),
+      });
       const t = s.defaultProxies.join("\n");
       setText(t);
       setSaved(t);
-      toast.success(
-        s.defaultProxies.length
-          ? `${s.defaultProxies.length} default proxies saved`
-          : "No defaults: jobs without their own proxies scan direct"
-      );
+      setKasaro(s.kasaro);
+      if (!patch)
+        toast.success(
+          s.defaultProxies.length
+            ? `${s.defaultProxies.length} default proxies saved`
+            : s.kasaro.enabled && s.kasaro.key
+              ? "No pasted pool: jobs without their own proxies use Kasaro"
+              : "No defaults: jobs without their own proxies scan direct"
+        );
     } catch (err) {
       toast.error(`Could not save proxies: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
   const count = lines(text).length;
+  const pool = kasaro?.enabled && kasaro.key ? kasaro : null;
 
   return (
     <Card>
@@ -461,7 +483,11 @@ function ProxiesCard() {
             : status === "error"
               ? "Could not read the saved list, so it is not editable here. Restart the app to try again."
               : count === 0
-                ? "No pool set: anything without its own list scans from this connection."
+                ? pool
+                  ? `Kasaro builds the pool: ${pool.sessions} session${pool.sessions === 1 ? "" : "s"}${
+                      pool.target ? ` in ${pool.target}` : ", anywhere it has an exit"
+                    }.`
+                  : "No pool set: anything without its own list scans from this connection."
                 : `${count} default prox${count === 1 ? "y" : "ies"}, rotated in turn and health-checked before a run starts.`}
         </CardDescription>
       </CardHeader>
@@ -478,9 +504,202 @@ function ProxiesCard() {
         />
         <p className="text-xs text-muted-foreground">
           Campaign chunks and scans an agent starts take this pool when they name none. New Scan
-          opens with it as well, so clearing it there still runs that one job direct.
+          opens with it as well, so clearing it there still runs that one job direct. Anything
+          pasted here beats the Kasaro key below.
         </p>
+        {status === "ready" && kasaro && <KasaroPanel kasaro={kasaro} onSave={commit} />}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Kasaro residential proxies, from the one thing the service hands out: a key.
+ *
+ * There is no proxy list to fetch — every URL is the same gateway with the route
+ * written into its username — so this stores the secret, the target and how many
+ * sticky sessions a scan gets, and the app builds the URLs at job start. The key
+ * comes back masked, so it is never shown again and never leaves the main
+ * process.
+ */
+function KasaroPanel({
+  kasaro,
+  onSave,
+}: {
+  kasaro: KasaroSettings;
+  onSave: (patch: Partial<KasaroSettings>) => Promise<void>;
+}) {
+  const [key, setKey] = useState(kasaro.key);
+  const [target, setTarget] = useState(kasaro.target);
+  const [sessions, setSessions] = useState(kasaro.sessions);
+  const [connecting, setConnecting] = useState(false);
+  const [result, setResult] = useState<KasaroConnect | null>(null);
+
+  const save = async (patch: Partial<KasaroSettings> = {}) => {
+    setResult(null);
+    await onSave({ key, target, sessions, ...patch });
+  };
+
+  const connect = async () => {
+    setConnecting(true);
+    setResult(null);
+    try {
+      // Save what is on the screen first — the key and target live in the main
+      // process, and a connect must test these values, not the last saved ones.
+      await onSave({ key, target, sessions, enabled: true });
+      setResult(await api.connectKasaro());
+    } catch (err) {
+      toast.error(`Kasaro connect failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  /** "2 blocked, 1 unreachable" — what the sessions that failed have in common. */
+  const reasons = result
+    ? Object.entries(result.reasons)
+        .map(([reason, n]) => `${n} ${reason}`)
+        .join(", ")
+    : "";
+
+  return (
+    <div className="space-y-2 border-t border-[var(--color-rule)] pt-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <img src={kasaroMark} alt="" width={14} height={14} className="h-3.5 w-3.5" />
+          <Label htmlFor="kasaro-key" className="text-xs">
+            Kasaro residential proxies
+          </Label>
+        </div>
+        <Switch
+          id="kasaro-enabled"
+          checked={kasaro.enabled}
+          disabled={connecting}
+          onCheckedChange={(enabled) => void save({ enabled })}
+          aria-label="Use a Kasaro key for jobs without their own proxies"
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        One key instead of a pasted pool: the app builds a rotating set of sticky sessions, each
+        holding one residential exit while it stays online.
+      </p>
+      <div className="space-y-1.5">
+        <Label htmlFor="kasaro-key" className="text-xs">
+          Proxy key
+        </Label>
+        <div className="flex items-center gap-2">
+          <Input
+            id="kasaro-key"
+            type="password"
+            spellCheck={false}
+            placeholder="rp1_…"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            onBlur={() => void save()}
+            className="font-mono text-xs"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void connect()}
+            disabled={connecting || !(kasaro.enabled || key.trim())}
+            title="Save this key, then send one request through each session a job would get"
+          >
+            {connecting ? <Loader2 className="motion-safe:animate-spin" /> : <RefreshCw />}
+            {connecting ? "Connecting…" : "Connect"}
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Create one on the console&apos;s <strong>API keys</strong> page; it is shown once.{" "}
+          <a
+            href="https://kasaro.com/?ref=abdulaziz"
+            target="_blank"
+            rel="noreferrer sponsored"
+            className="inline-flex items-center gap-0.5 text-foreground hover:underline"
+          >
+            Sign up <ExternalLink className="h-3 w-3" />
+          </a>{" "}
+          ·{" "}
+          <a
+            href="https://kasaro.com/docs/"
+            target="_blank"
+            rel="noreferrer"
+            className="text-foreground hover:underline"
+          >
+            Docs
+          </a>
+        </p>
+      </div>
+      <div className="grid grid-cols-[1fr_110px] gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="kasaro-target" className="text-xs">
+            Target (optional)
+          </Label>
+          <Input
+            id="kasaro-target"
+            placeholder="US,GB · US-IL · region:EU"
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            onBlur={() => void save()}
+            className="text-xs"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="kasaro-sessions" className="text-xs">
+            Sessions
+          </Label>
+          <Input
+            id="kasaro-sessions"
+            type="number"
+            min={1}
+            max={8}
+            value={sessions}
+            onChange={(e) => setSessions(Number(e.target.value))}
+            onBlur={() => void save()}
+            className="text-xs"
+          />
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        A two-letter word is always a country, so write <code>region:EU</code> for a continent.
+        Blank targets any exit Kasaro has.
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Kasaro bills the traffic through these sessions, not the number of proxies, so every search
+        a job makes spends the key&apos;s paid allowance. Remaining data shows in the console, and a
+        job that runs it out stops with what the gateway said — <code>spend_limit_reached</code>.
+      </p>
+      {result && (
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-xs">
+            <Badge
+              variant={
+                result.healthy === result.sessions
+                  ? "success"
+                  : result.healthy
+                    ? "warning"
+                    : "destructive"
+              }
+            >
+              {result.healthy === result.sessions
+                ? `connected ${result.healthy}/${result.sessions}`
+                : result.healthy === 0
+                  ? "none connected"
+                  : `${result.healthy}/${result.sessions} connected`}
+            </Badge>
+            {reasons && <span className="truncate text-muted-foreground">{reasons}</span>}
+            <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
+              slowest {result.slowestMs} ms
+            </span>
+          </div>
+          <code className="block truncate text-xs">{result.example}</code>
+          <p className="text-xs text-muted-foreground">
+            {result.healthy > 0
+              ? "One request through each sticky session a job built from this key would get. That the key works is shown here; a job still checks its own sessions when it starts, and Google can flag an exit mid-run."
+              : `No session got through${result.detail ? `: the gateway said ${result.detail}` : ""}. "auth" means the key is wrong, expired or revoked; "blocked" means Google already flags those exits; "unreachable" means the gateway or the target was not reachable.`}
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
