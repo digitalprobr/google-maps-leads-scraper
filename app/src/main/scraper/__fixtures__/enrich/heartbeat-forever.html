@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Studio Vetro — glass workshop</title>
+  </head>
+  <body>
+    <div id="beacon" hidden></div>
+    <main>
+      <p>
+        Bespoke glazing, shower screens and mirrors. Send measurements to
+        <a href="mailto:quote@studiovetro.co.uk">quote@studiovetro.co.uk</a> and we answer within a
+        working day.
+      </p>
+      <p>
+        <a href="/contact">Contact</a> · <a href="/team">Our team</a> ·
+        <a href="https://www.facebook.com/studiovetro">Facebook</a>
+      </p>
+    </main>
+    <script type="application/json" id="hydrate-plan">
+      [{ "every": 200, "into": "#beacon" }]
+    </script>
+    <script>
+      (function () {
+        var plan = JSON.parse(document.getElementById("hydrate-plan").textContent);
+        window.__bloodPlan = plan;
+        plan.forEach(function (step) {
+          if (step.every) {
+            var n = 0;
+            setInterval(function () {
+              var t = document.querySelector(step.into);
+              if (t) t.textContent = "tick " + n++;
+            }, step.every);
+            return;
+          }
+          setTimeout(function () {
+            if (step.html) document.querySelector(step.into).insertAdjacentHTML("beforeend", step.html);
+            if (step.show) document.querySelector(step.show).removeAttribute("hidden");
+          }, step.at);
+        });
+      })();
+    </script>
+  </body>
+</html>

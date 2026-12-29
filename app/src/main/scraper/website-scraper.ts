@@ -33,6 +33,114 @@ const PAGE_TIMEOUT = 12_000;
 /** Max internal pages to crawl beyond the homepage. */
 const MAX_SUBPAGES = 3;
 
+/** How long the document must hold still before a page counts as settled. */
+const SETTLE_IDLE_MS = 400;
+/**
+ * Shortest contact wait. A page that shows a mailto in its first paint is
+ * readable now, but the scripts it is still running land in this window, and
+ * the description, socials and contact links come from them.
+ */
+const SETTLE_MIN_MS = 500;
+/** How often the wait re-checks the page. */
+const SETTLE_POLL_MS = 100;
+/** Ceilings per page kind — the most a settle will ever wait. */
+const HOME_SETTLE_MS = 3000;
+const SUBPAGE_SETTLE_MS = 1500;
+const PEOPLE_SETTLE_MS = 1000;
+
+/**
+ * Wait for the page to stop changing, instead of for a fixed number of seconds.
+ *
+ * Used where "no new mutation" is the whole question — the people/team crawl,
+ * which reads whatever headings the page has settled on. The old rule slept a
+ * flat second here. The ceilings still bound it, so a page that never settles
+ * (analytics heartbeats, carousels) costs exactly what the sleep cost.
+ *
+ * Both waits are exported so website-scraper.test.ts can time them against the
+ * fixtures on their own, apart from a whole crawl.
+ */
+export async function settle(page: Page, capMs: number, idleMs = SETTLE_IDLE_MS): Promise<void> {
+  const started = Date.now();
+  if (typeof page.waitForFunction === "function") {
+    try {
+      await page.waitForFunction(
+        (idle: number) => {
+          const w = window as unknown as {
+            __quietAt?: number;
+            __quietObs?: MutationObserver;
+          };
+          if (w.__quietAt === undefined) {
+            w.__quietAt = Date.now();
+            w.__quietObs = new MutationObserver(() => {
+              w.__quietAt = Date.now();
+            });
+            // Style and class churn count: content hidden behind a class
+            // toggle is invisible to innerText until it flips.
+            if (document.documentElement)
+              w.__quietObs.observe(document.documentElement, {
+                childList: true,
+                characterData: true,
+                subtree: true,
+                attributeFilter: ["style", "class", "hidden", "aria-hidden"],
+              });
+          }
+          return Date.now() - (w.__quietAt ?? 0) >= idle;
+        },
+        idleMs,
+        { timeout: capMs, polling: SETTLE_POLL_MS }
+      );
+      return;
+    } catch {
+      // A timeout means the ceiling was spent, which is the old behaviour.
+      // Anything sooner — an engine without the call, a navigation interrupting
+      // the wait — falls through to a plain sleep for whatever time is left.
+      if (Date.now() - started >= capMs - 150) return;
+    }
+  }
+  await page.waitForTimeout(Math.max(0, capMs - (Date.now() - started)));
+}
+
+/**
+ * Wait for a contact value to appear on the page, up to the ceiling.
+ *
+ * The question a homepage or contact page has to answer is not "is it quiet"
+ * but "did an email show up", so the wait watches for the payoff instead of for
+ * silence: a site that already renders `mailto:` in its first paint is scraped
+ * after SETTLE_MIN_MS instead of after a guessed three seconds, while a page
+ * that hydrates its details later keeps the whole old budget and is no more
+ * likely to be read early than before. A page that never shows anything pays
+ * exactly what the old sleep paid.
+ */
+export async function settleContact(page: Page, capMs: number): Promise<void> {
+  const started = Date.now();
+  if (typeof page.waitForFunction === "function") {
+    try {
+      // Resolving at all means the predicate saw a contact value; the call
+      // throws on the ceiling instead of returning a falsy handle.
+      await page.waitForFunction(
+        (re: { email: string; phone: string }) => {
+          if (document.querySelectorAll("a[href^='mailto:'], a[href^='tel:']").length) return true;
+          const text = document.body?.innerText || "";
+          return (
+            new RegExp(re.email, "g").exec(text) !== null ||
+            new RegExp(re.phone, "g").exec(text) !== null
+          );
+        },
+        { email: EMAIL_REGEX.source, phone: PHONE_REGEX.source },
+        { timeout: capMs, polling: SETTLE_POLL_MS }
+      );
+      const spent = Date.now() - started;
+      if (spent < SETTLE_MIN_MS) await page.waitForTimeout(SETTLE_MIN_MS - spent);
+      return;
+    } catch {
+      // The ceiling spent is the old behaviour; anything sooner — an engine
+      // without the call, a navigation interrupting the wait — sleeps the rest.
+      if (Date.now() - started >= capMs - 150) return;
+    }
+  }
+  await page.waitForTimeout(Math.max(0, capMs - (Date.now() - started)));
+}
+
 export const EMAIL_REGEX =
   /[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*/g;
 
@@ -216,9 +324,9 @@ export async function scrapeWebsiteData(
     });
     if (!resp || resp.status() >= 400) return result;
 
-    // Give JS-rendered content time to appear — SPAs (React, Vue, Angular)
-    // often need 2–4 s to hydrate and inject emails into the DOM.
-    await page.waitForTimeout(3000);
+    // Let SPAs (React, Vue, Angular) hydrate and inject emails into the DOM —
+    // but stop as soon as the document holds still.
+    await settleContact(page, HOME_SETTLE_MS);
 
     const extracted = await extractFromPage(page);
     addEmails(extracted.emails);
@@ -248,7 +356,7 @@ export async function scrapeWebsiteData(
     for (const subUrl of subpages) {
       try {
         await page.goto(subUrl, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT });
-        await page.waitForTimeout(1500);
+        await settleContact(page, SUBPAGE_SETTLE_MS);
         const extracted = await extractFromPage(page);
         addEmails(extracted.emails);
         addPhones(extracted.phones);
@@ -274,7 +382,8 @@ export async function scrapeWebsiteData(
       if (result.people.length >= MAX_PEOPLE) break;
       try {
         await page.goto(personUrl, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT });
-        await page.waitForTimeout(1000);
+        // Team grids render client-side; nothing to look for here but stillness.
+        await settle(page, PEOPLE_SETTLE_MS);
         addPeople(result.people, await extractPeople(page));
       } catch {
         // Team page failed — not critical

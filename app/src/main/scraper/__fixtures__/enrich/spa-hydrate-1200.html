@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Physio Nordhall — Hamburg</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>Enable JavaScript to see our practice details.</noscript>
+    <footer id="late"></footer>
+    <script type="application/json" id="hydrate-plan">
+      [
+        {
+          "at": 1200,
+          "into": "#late",
+          "html": "<p>Physio Nordhall, Eppendorfer Landstrasse 4, 20249 Hamburg. Book by email <a href=\"mailto:praxis@nordhall.de\">praxis@nordhall.de</a> or <a href=\"tel:+494027488120\">+49 40 274 881 20</a>.</p>"
+        }
+      ]
+    </script>
+    <script>
+      /* One plan, two drivers: this file is opened by a real browser in the
+         timing run and read directly by the test harness. */
+      (function () {
+        var plan = JSON.parse(document.getElementById("hydrate-plan").textContent);
+        window.__bloodPlan = plan;
+        plan.forEach(function (step) {
+          if (step.every) {
+            var n = 0;
+            setInterval(function () {
+              var t = document.querySelector(step.into);
+              if (t) t.textContent = "tick " + n++;
+            }, step.every);
+            return;
+          }
+          setTimeout(function () {
+            if (step.html) document.querySelector(step.into).insertAdjacentHTML("beforeend", step.html);
+            if (step.show) document.querySelector(step.show).removeAttribute("hidden");
+          }, step.at);
+        });
+      })();
+    </script>
+  </body>
+</html>
