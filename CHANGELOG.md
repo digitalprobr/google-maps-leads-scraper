@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-29
+
 ### Added
 - **Quick lead popup & improved map pin precision.** Clicking any lead pin on the map now opens a compact popup with its name, category, address, coordinates, email and phone; hover and click targeting snap to the nearest pin within 14 px.
 - **A default proxy pool in Settings.** Settings → Proxies now holds one list that any job follows when it never names proxies of its own: campaign chunks and scans an agent starts take it, and New Scan opens prefilled with it so you can see — or clear — what a job will actually use. Clearing the box in a job still scans that one job direct.
