@@ -64,6 +64,8 @@ Everything stays on your machine in `~/.gmaps-scraper/`:
 
 **Open the folder from the app:** Settings → Open data folder.
 
+**Move it all to another machine:** Settings → *Create Transfer File* packs these files plus the plugin settings into one `.gmt` you can carry on a stick, and the other machine restores it with *Restore from Transfer File*. The databases are copied with SQLite's online backup, so a scan may keep running while the file is written; the restore merges row by row and never overwrites a job that already exists there. Each unfinished job arrives waiting for a deliberate Resume, and a scan that was still running on the old box is marked `interrupted` with its auto-resume time cleared — nothing starts sending traffic from a new IP on its own. Secrets stay behind: the Kasaro key, the MCP token and exporter tokens are sealed by the writing machine's keychain, so they are removed from the file and the restore asks for them again. Saved proxy pools and each job's own proxy list are plain text inside `jobs.db` and do travel, so treat the file like a password.
+
 ---
 
 ## ⏱️ How a scan runs
@@ -100,6 +102,8 @@ Everything stays on your machine in `~/.gmaps-scraper/`:
 │   │   │   │                   browser, identity, proxies, kasaro, resilience,
 │   │   │   │                   csv, reviews
 │   │   │   ├── store/          SQLite persistence (jobs, scan checkpoint, reviews)
+│   │   │   ├── transfer/       one-file move to another machine (bundle writer/
+│   │   │   │                   reader, online-backup + row merge, secret stripping)
 │   │   │   ├── probe.ts        Block/fingerprint probe CLI
 │   │   │   ├── ipc.ts          IPC handlers (renderer ↔ main)
 │   │   │   └── updater.ts      Auto-update logic

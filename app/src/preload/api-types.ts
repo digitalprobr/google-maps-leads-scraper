@@ -193,6 +193,7 @@ export type ApiEvent =
   | "plugins:export-progress"
   | "plugins:detector-site"
   | "plugins:install-progress"
+  | "transfer:progress"
   | "mcp:status";
 
 // ─── Plugins (mirrors src/main/plugins/types.ts) ───────────────────────────
@@ -436,6 +437,59 @@ export interface CampaignDetailsInfo {
   coverage: CampaignCoverageInfo | null;
 }
 
+// ─── Transfer to another machine (mirrors src/main/transfer/service.ts) ─────
+
+export interface TransferProgress {
+  phase: "export" | "import";
+  /** Which file or table is being handled right now. */
+  step: string;
+  done: number;
+  total: number;
+}
+
+export interface TransferCounts {
+  jobs: number;
+  /** Jobs waiting for a Resume click, which is what arrives on the other machine. */
+  resumable: number;
+  leads: number;
+  tilesDone: number;
+  tilesTotal: number;
+}
+
+export interface TransferExportSummary {
+  file: string;
+  bytes: number;
+  counts: TransferCounts;
+  included: Array<{ name: string; size: number }>;
+  /** Keychain-sealed values that stayed on the machine that wrote the file. */
+  secretsLeftBehind: string[];
+  notes: string[];
+}
+
+export interface TransferImportSummary {
+  file: string;
+  createdWith: string;
+  createdAt: string;
+  counts: TransferCounts;
+  tables: Array<{
+    db: string;
+    table: string;
+    sourceRows: number;
+    copied: number;
+    skipped: number;
+    note?: string;
+  }>;
+  newJobs: number;
+  existingJobs: number;
+  resumeReady: number;
+  filesWritten: number;
+  filesSkipped: number;
+  identitiesWritten: number;
+  unrecognised: string[];
+  settingsRestored: boolean;
+  notes: string[];
+}
+
 /** The API the preload script exposes as `window.api`. */
 export interface ApiInterface {
   /** Group existing jobs into one campaign (nothing is started or stopped). */
@@ -515,5 +569,15 @@ export interface ApiInterface {
   getMcpStatus(): Promise<McpStatus>;
   getMcpToken(): Promise<string>;
   regenerateMcpToken(): Promise<McpStatus>;
+  /**
+   * Write one file holding jobs, checkpoints, results and settings, so a scan
+   * paused here can be resumed on another computer. Asks where; null on cancel.
+   */
+  exportTransfer(opts?: {
+    includeResults?: boolean;
+    includeIdentities?: boolean;
+  }): Promise<TransferExportSummary | null>;
+  /** Restore a chosen transfer file: merges, and never overwrites what is here. */
+  importTransfer(): Promise<TransferImportSummary | null>;
   onEvent(event: ApiEvent, callback: (...args: unknown[]) => void): () => void;
 }
