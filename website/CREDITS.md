@@ -43,7 +43,7 @@ along with the sections that held them.
 ## Sponsor (`#sponsor`)
 
 `#sponsor` is a paid placement, not a feature of the app. It is one plate between the hero and the count band, marked
-`rel="sponsored"` on both links, and the links carry the referral code `?ref=abdul`. The plate says so in its own note.
+`rel="sponsored"` on both links, and the links carry the referral code `?ref=abdulaziz`. The plate says so in its own note.
 
 - **The Kasaro figures** — "residential proxy IPs in 150+ countries, billed by the gigabyte" is Kasaro's own wording from
   https://kasaro.com/. It is the only claim on this page that does not come from this repository, and the plate labels it

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A Kasaro key instead of a pasted pool.** Settings → Proxies takes one Kasaro proxy key, an optional target (`US`, `US,GB`, `US-IL` or `region:EU`) and how many sessions a job gets (1–8). Any job that never names proxies — campaign chunks, scans an agent starts, and a New Scan box you did not type in — runs on that many sticky sessions built from the key, and a resumed job lands back on the same exits. Kasaro has no API that hands out a proxy list, so nothing is fetched: the app turns the key into routes the moment a job starts, and each route is health-checked like a pasted proxy. The key lives in the OS keychain, comes back to the screen as dots, and is never written into a job or its checkpoints.
+- **New Scan says which pool the job will use.** A proxy box you left alone now follows Settings → Proxies instead of quietly scanning direct, and the panel names what that means — "4 Kasaro sessions in US" or "12 saved proxies". Untick it, or type in the box, and the job runs on exactly what you wrote; an empty box you typed into still scans that one job direct.
+
+### Changed
+- **The Kasaro check connects instead of testing one route.** Settings → Proxies has a **Connect** button: it saves the key, target and session count on the screen, then sends one request through every sticky session a job built from them would get, and reports `connected 4/4`, the failure reasons (`auth`, `blocked`, `unreachable`), the gateway's own cause when it refuses (`key_revoked`, `spend_limit_reached`, `no_exit_available`), the slowest latency and the username it used — never the key. The probe runs under its own session names, so it cannot hold a session a real job needs. One connect working is not a claim that every exit stays unflagged: a job still checks its own sessions when it starts, and Google's own rate limits still apply.
+
 ## [2.6.0] - 2026-12-29
 
 ### Added

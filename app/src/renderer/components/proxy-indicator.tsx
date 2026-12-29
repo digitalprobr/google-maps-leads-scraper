@@ -5,10 +5,16 @@ import { cn } from "@/lib/utils";
 
 interface ProxyIndicatorProps {
   proxyText: string;
+  /**
+   * The pool a job with an empty box falls back to, e.g. "4 Kasaro sessions in
+   * US". Null when nothing was saved, or once the box has been edited: then an
+   * empty list really does mean a direct scan.
+   */
+  defaultNote?: string | null;
 }
 
 /** Live proxy count / health status line shown under the proxy textarea. */
-export function ProxyIndicator({ proxyText }: ProxyIndicatorProps) {
+export function ProxyIndicator({ proxyText, defaultNote }: ProxyIndicatorProps) {
   const [health, setHealth] = useState<ProxyHealthInfo | null>(null);
 
   const count = proxyText
@@ -31,7 +37,12 @@ export function ProxyIndicator({ proxyText }: ProxyIndicatorProps) {
       text = `${health.healthy}/${health.total} proxies healthy; the rest are dropped for this run`;
     }
   } else if (count === 0) {
-    text = "No proxies: scanning from your own connection.";
+    if (defaultNote) {
+      tone = "ok";
+      text = `Empty box: this job uses the Settings pool — ${defaultNote}.`;
+    } else {
+      text = "No proxies: scanning from your own connection.";
+    }
   } else {
     tone = "ok";
     text = `${count} prox${count === 1 ? "y" : "ies"} configured, rotated in turn and checked before each run`;

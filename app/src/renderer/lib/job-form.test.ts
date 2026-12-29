@@ -54,6 +54,7 @@ describe("formFromJob", () => {
       maxTime: "2h",
       delay: 3,
       proxies: "http://u:p@10.0.0.1:8080",
+      proxiesTouched: true,
       strategy: "standard",
       monitorReviews: false,
       placePages: true,
@@ -71,10 +72,26 @@ describe("formFromJob", () => {
 
   it("leaves out whatever an older job does not have, so nothing is blanked", () => {
     const f = formFromJob({ name: "Old job", data: { keywords: ["cafe"], lat: "25", lon: "55" } });
-    expect(f).toEqual({ name: "Old job", keywords: "cafe", lat: "25", lon: "55" });
+    expect(f).toEqual({
+      name: "Old job",
+      keywords: "cafe",
+      lat: "25",
+      lon: "55",
+      // The one field always written: a job that named no proxies follows
+      // Settings, so it must not inherit the list a previous job typed in.
+      proxies: "",
+      proxiesTouched: false,
+    });
     expect(f).not.toHaveProperty("strategy");
-    expect(f).not.toHaveProperty("proxies");
-    expect(formFromJob({})).toEqual({});
-    expect(formFromJob({ data: null })).toEqual({});
+  });
+
+  it("treats an empty proxy list as the job's own choice to scan direct", () => {
+    const f = formFromJob({ data: { proxies: [] } });
+    expect(f).toEqual({ proxies: "", proxiesTouched: true });
+  });
+
+  it("still answers an empty job with the follow-defaults pair", () => {
+    expect(formFromJob({})).toEqual({ proxies: "", proxiesTouched: false });
+    expect(formFromJob({ data: null })).toEqual({ proxies: "", proxiesTouched: false });
   });
 });

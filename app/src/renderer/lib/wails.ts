@@ -19,6 +19,7 @@ import type {
   PluginSettings,
   JobSummary,
   HealthSummary,
+  KasaroConnect,
   LeadPoint,
   ResultsTable,
   ReviewStats,
@@ -52,6 +53,8 @@ export type {
   JobSummary,
   JobWorkLeft,
   HealthSummary,
+  KasaroConnect,
+  KasaroSettings,
   LeadPoint,
   ProxyHealthInfo,
   ResultsTable,
@@ -147,6 +150,7 @@ export const api = {
   getPluginSettings: (): Promise<PluginSettings> => callApi((a) => a.getPluginSettings()),
   savePluginSettings: (patch: Partial<PluginSettings>): Promise<PluginSettings> =>
     callApi((a) => a.savePluginSettings(patch)),
+  connectKasaro: (): Promise<KasaroConnect> => callApi((a) => a.connectKasaro()),
   exportWith: (jobId: string, exporterId: string): Promise<ExportResult | null> =>
     callApi((a) => a.exportWith(jobId, exporterId)),
   runDetectors: (): Promise<DetectorReport> => callApi((a) => a.runDetectors()),

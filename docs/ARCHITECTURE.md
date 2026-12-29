@@ -28,6 +28,7 @@ Three layers, one process boundary, one file format in between (SQLite).
 │    │   │                  cool-down or job pause                              │
 │    │   ├─ browser.ts / identity.ts ── Patchright driving your real Chrome;    │
 │    │   │                  one warmed identity (cookies, consent) per exit IP   │
+│    │   ├─ kasaro.ts ── one key → sticky-session routes; no proxy list API     │
 │    │   └─ proxy.ts ── http/https/socks5 with auth, health-checked per proxy     │
 │    │                                                                           │
 │    └─ store/ ── better-sqlite3 (synchronous, WAL): jobs.db · scan.db ·        │
@@ -96,7 +97,8 @@ Everything stays on your machine in `~/.gmaps-scraper/`:
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── scraper/        engine, grid, cell search, pipeline, enrichment,
-│   │   │   │                   browser, identity, proxies, resilience, csv, reviews
+│   │   │   │                   browser, identity, proxies, kasaro, resilience,
+│   │   │   │                   csv, reviews
 │   │   │   ├── store/          SQLite persistence (jobs, scan checkpoint, reviews)
 │   │   │   ├── probe.ts        Block/fingerprint probe CLI
 │   │   │   ├── ipc.ts          IPC handlers (renderer ↔ main)

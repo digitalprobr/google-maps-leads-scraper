@@ -83,6 +83,7 @@ describe("PluginSettingsStore", () => {
     const file = tmpFile();
     new PluginSettingsStore(file, rot).update({
       exporters: { hubspot: { autoOnComplete: true, config: { token: "pat-1" } } },
+      kasaro: { enabled: true, key: "rp1-1", target: "US", sessions: 4 },
     });
     let calls = 0;
     const spy: Cipher = {
@@ -96,6 +97,8 @@ describe("PluginSettingsStore", () => {
     expect(calls).toBe(0);
     expect(store.exporterConfig("hubspot").token).toBe("pat-1");
     expect(calls).toBe(1);
+    expect(store.kasaroRoute()!.key).toBe("rp1-1");
+    expect(calls).toBe(2);
   });
 
   it("generates and persists an MCP token, and regenerates it on demand", () => {
@@ -117,6 +120,56 @@ describe("PluginSettingsStore", () => {
       token,
       allowControl: false,
     });
+  });
+
+  it("keeps the Kasaro key sealed, masked and followable", () => {
+    const file = tmpFile();
+    const store = new PluginSettingsStore(file, rot);
+    expect(store.getPublic().kasaro).toEqual({
+      enabled: false,
+      key: "",
+      target: "",
+      sessions: 4,
+    });
+
+    store.update({ kasaro: { enabled: true, key: "rp1_secret", target: " us, GB ", sessions: 3 } });
+    expect(fs.readFileSync(file, "utf-8")).not.toContain("rp1_secret");
+    expect(store.getMasked().kasaro.key).toBe(SECRET_MASK);
+    expect(store.getMasked().kasaro).toMatchObject({
+      enabled: true,
+      target: "us, GB",
+      sessions: 3,
+    });
+
+    // The renderer sends the mask back on every later save: the key survives.
+    store.update({ kasaro: { ...store.getMasked().kasaro, sessions: 99 } });
+    expect(store.getMasked().kasaro.sessions).toBe(8);
+    const route = new PluginSettingsStore(file, rot).kasaroRoute();
+    expect(route).toEqual({ key: "rp1_secret", target: "us, GB", sessions: 8 });
+  });
+
+  it("builds no route while Kasaro is off, and says which key went missing", () => {
+    const file = tmpFile();
+    const store = new PluginSettingsStore(file, rot);
+    store.update({ kasaro: { enabled: false, key: "rp1_secret", target: "", sessions: 2 } });
+    expect(store.kasaroRoute()).toBeNull();
+
+    store.update({ kasaro: { enabled: true } });
+    // Off the keychain there is nothing to build with; the caller's error names
+    // the key rather than letting the job scan from the real connection.
+    expect(new PluginSettingsStore(file, null).kasaroRoute()).toEqual({
+      key: "",
+      target: "",
+      sessions: 2,
+    });
+  });
+
+  it("trims a target longer than the field and keeps an absent patch alone", () => {
+    const store = new PluginSettingsStore(tmpFile(), rot);
+    store.update({ kasaro: { target: "x".repeat(400) } });
+    expect(store.getPublic().kasaro.target).toHaveLength(200);
+    store.update({ searchTransport: "impit" });
+    expect(store.getPublic().kasaro.target).toHaveLength(200);
   });
 
   it("reads secrets as empty when the keychain is unavailable", () => {

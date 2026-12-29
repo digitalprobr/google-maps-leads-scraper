@@ -26,6 +26,7 @@ import type { Entry } from "./entry";
 import { BlockedError, GridScanner } from "./grid-scan";
 import { enrichWebsiteHttp } from "./http-enrich";
 import { IdentityPool } from "./identity";
+import { kasaroProxies, type KasaroRoute } from "./kasaro";
 import { LeadPipeline, Semaphore, type PipelineStats } from "./pipeline";
 import { fetchPlaceDetails } from "./place-job";
 import { checkProxies, pacedDelay, ProxyRotator } from "./proxy";
@@ -177,7 +178,12 @@ export class ScraperEngine {
     private readonly reviewStore: ReviewStore | null = null,
     private readonly scanStore: ScanStore | null = null,
     /** Current plugin settings (engines, HTTP clients); null = defaults. */
-    private readonly pluginSettings: () => PluginSettings | null = () => null
+    private readonly pluginSettings: () => PluginSettings | null = () => null,
+    /**
+     * The saved Kasaro route with its key opened, or null when Kasaro is off.
+     * Separate from the settings above because those keep the key sealed.
+     */
+    private readonly kasaroRoute: () => KasaroRoute | null = () => null
   ) {}
 
   /** Other jobs of the same campaign, cached: a campaign's chunks do not change once created. */
@@ -370,10 +376,28 @@ export class ScraperEngine {
       const runStart = Date.now();
       const deadline = runStart + maxTimeSec * 1000;
 
+      const logLine = (level: "info" | "warn", text: string) => {
+        log[level](`Job ${jobId}: ${text}`);
+        this.emit("scrape:log", { jobId, level, text });
+      };
+
       // ── Proxies ──────────────────────────────────────────────────────
       // A job that never named proxies — a campaign chunk, an agent-started scan —
       // takes the pool from Settings. One whose box was cleared stays direct.
       let proxies: string[] = data.proxies ?? settings?.defaultProxies ?? [];
+      if (proxies.length === 0 && data.proxies === undefined) {
+        // No pasted pool either: a saved Kasaro key builds one from its sessions.
+        const route = this.kasaroRoute();
+        if (route) {
+          proxies = kasaroProxies(route, jobId);
+          logLine(
+            "info",
+            `Proxies: ${proxies.length} Kasaro sessions${
+              route.target ? ` targeting ${route.target}` : ""
+            } from Settings`
+          );
+        }
+      }
       if (proxies.length > 0) {
         this.emit("proxy:health", { jobId, total: proxies.length, healthy: 0 });
         const checks = await checkProxies(proxies);
@@ -392,8 +416,11 @@ export class ScraperEngine {
           const why = Object.entries(reasons)
             .map(([r, n]) => `${n} ${r}`)
             .join(", ");
+          const said = checks.find((c) => !c.ok && c.detail)?.detail;
           throw new Error(
-            `All ${checks.length} proxies failed the health check (${why}). "auth" = wrong username/password, ` +
+            `All ${checks.length} proxies failed the health check (${why}${
+              said ? `, gateway said "${said}"` : ""
+            }). "auth" = wrong username/password, ` +
               `"blocked" = Google already flags that IP, "unreachable" = proxy down or wrong host/port. ` +
               `Fix them or clear the proxy list to scrape directly.`
           );
@@ -401,10 +428,6 @@ export class ScraperEngine {
       }
 
       // ── Plugins: engines and HTTP clients ────────────────────────────
-      const logLine = (level: "info" | "warn", text: string) => {
-        log[level](`Job ${jobId}: ${text}`);
-        this.emit("scrape:log", { jobId, level, text });
-      };
       const googleEngine = resolveBrowserEngine(settings?.googleBrowser, "google");
       if (googleEngine.fallbackReason)
         logLine("warn", `${googleEngine.fallbackReason} — using Chrome`);
