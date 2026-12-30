@@ -9,7 +9,7 @@
 import L from "leaflet";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Globe, Loader2, Pause, Play, Search, Square, Upload } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Circle, GeoJSON, MapContainer, Marker, TileLayer, useMap } from "react-leaflet";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -114,7 +114,7 @@ function CampaignMap({
       {chunks.map((c) => {
         const { color, fill } = chunkColour(c.status, palette);
         return (
-          <>
+          <Fragment key={c.key}>
             <Circle
               key={c.key}
               center={[c.lat, c.lon]}
@@ -127,7 +127,7 @@ function CampaignMap({
               icon={chunkLabelIcon(c.label, palette)}
               interactive={false}
             />
-          </>
+          </Fragment>
         );
       })}
     </MapContainer>
