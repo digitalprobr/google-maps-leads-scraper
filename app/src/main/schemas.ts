@@ -121,6 +121,17 @@ export const TransferExportSchema = z.object({
 
 export type TransferExportInput = z.infer<typeof TransferExportSchema>;
 
+// ─── Data folder ────────────────────────────────────────────────────────────
+
+/**
+ * The folder main just handed back from its own open dialog. It still arrives
+ * through the renderer, so it is checked as any other input; what the path points
+ * at is checked by `checkFolder`.
+ */
+export const DataDirSchema = z.object({
+  dir: z.string().min(1).max(4096),
+});
+
 // ─── Duration parsing ───────────────────────────────────────────────────────
 
 export function parseDuration(s: string): number {

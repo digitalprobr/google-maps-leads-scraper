@@ -1,16 +1,8 @@
-import {
-  Check,
-  Download,
-  ExternalLink,
-  FolderOpen,
-  Loader2,
-  Moon,
-  RefreshCw,
-  Sun,
-} from "lucide-react";
+import { Check, Download, ExternalLink, Loader2, Moon, RefreshCw, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import kasaroMark from "@/assets/kasaro-mark.svg";
+import { DataFolderCard } from "@/components/data-folder-card";
 import { PluginsSettings } from "@/components/plugins-settings";
 import { TransferCard } from "@/components/transfer-card";
 import { Badge } from "@/components/ui/badge";
@@ -105,16 +97,6 @@ export function SettingsView() {
       toast.error(`Browser install failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setPwInstalling(false);
-    }
-  };
-
-  const openDataFolder = async () => {
-    try {
-      await api.openDataFolder();
-    } catch (err) {
-      toast.error(
-        `Failed to open data folder: ${err instanceof Error ? err.message : String(err)}`
-      );
     }
   };
 
@@ -262,21 +244,8 @@ export function SettingsView() {
           <h2 className="pt-2 text-sm font-semibold tracking-tight">Plugins</h2>
           <PluginsSettings />
 
-          {/* Data */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm">Data</CardTitle>
-              <CardDescription className="text-xs">
-                Where your scraped results are stored
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Button variant="outline" size="sm" onClick={() => void openDataFolder()}>
-                <FolderOpen />
-                Open Data Folder
-              </Button>
-            </CardContent>
-          </Card>
+          {/* Which folder, and the drive or share it can live on */}
+          <DataFolderCard />
 
           {/* One file out, one file in — the scans continue on the other machine */}
           <TransferCard />

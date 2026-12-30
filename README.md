@@ -40,6 +40,7 @@ A real run: `cafes in Dubai`, 2.5 km, Quick strategy gave **224 unique leads, 88
 - **Emails from the business's own site.** `mailto:` links, visible text, JSON-LD, Cloudflare-obfuscated addresses, `/contact` and `/team` pages, and an MX check on the domain.
 - **Never loses progress.** Every tile and lead is checkpointed to SQLite as it arrives. Pause, close the app, crash, or reboot: Resume picks up at the last finished tile.
 - **Finishes on another computer if it has to.** One file from **Settings** carries the jobs, their checkpoints, their leads and their settings to a second machine, where every unfinished scan is waiting on a Resume click.
+- **Keeps its data where you say.** Settings can point the whole data folder at an external SSD or a shared volume; the app restarts onto it and copies nothing behind your back.
 - **Knows why a tile failed.** Each search is classified (ok, empty, consent, 429, CAPTCHA, block page, network) and the job pauses and resumes itself when Google pushes back.
 - **Real browser fingerprint.** Uses your installed Google Chrome through Patchright (a patched Playwright that drops the usual automation leaks), with an optional Chrome-TLS HTTP client (impit) that needs no browser process.
 - **Campaigns for whole cities.** Outline a place, see the chunk count and time estimate before anything starts, and export one de-duplicated CSV.
@@ -178,6 +179,8 @@ Tools include `list_jobs`, `get_job`, `start_scan`, `pause_job`, `resume_job`, `
 ## Privacy and local data
 
 Everything is stored in `~/.gmaps-scraper` on your computer. The app sends requests only to the destinations listed in [docs/PRIVACY.md](docs/PRIVACY.md), which also explains the data it keeps.
+
+**That folder can be another disk.** Settings → **Data Folder** points the jobs, checkpoints, leads and settings at any folder you choose — an SSD, a drive you carry between computers, a share. Choosing records the folder and takes effect on the next restart; the app never moves or deletes anything while doing it, and the card tells you what is already in the folder before you commit. Pointing it at a drive that is unplugged at startup just falls back to `~/.gmaps-scraper` and says so on screen. To actually move work between folders or machines, use the transfer file above.
 
 ## Known limits
 

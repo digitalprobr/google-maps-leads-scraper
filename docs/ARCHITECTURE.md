@@ -61,8 +61,11 @@ Everything stays on your machine in `~/.gmaps-scraper/`:
 | `reviews.db` | review history for jobs with *Monitor reviews* on |
 | `telemetry.db` | run statistics used by the Dashboard |
 | `identities/` | the warmed browser profile per exit IP |
+| `location.json` | the folder this machine was pointed at, when it is not this one |
 
-**Open the folder from the app:** Settings → Open data folder.
+**Open the folder from the app:** Settings → **Data Folder** shows the path it resolved to and has **Open Results Folder** for the `data` subfolder inside it.
+
+**That folder is not fixed.** `src/main/data-location.ts` resolves it once at startup: `GMAPS_DATA_DIR` wins, then the folder named in `~/.gmaps-scraper/location.json`, then `~/.gmaps-scraper` itself. The pointer deliberately stays in the default folder — it must not live inside the data it points at — and the MCP CLI reads the same file, so an agent and the app never open two different databases. A pointed-at folder that cannot be used (unmounted, read-only, inside the app bundle) is skipped with a note the Settings card shows, so a missing drive degrades to the local folder instead of an app that will not start. Every path in `ipc.ts` is derived from this one value; downloaded plugin builds stay under `~/.gmaps-scraper/plugins`, because they belong to the install.
 
 **Move it all to another machine:** Settings → *Create Transfer File* packs these files plus the plugin settings into one `.gmt` you can carry on a stick, and the other machine restores it with *Restore from Transfer File*. The databases are copied with SQLite's online backup, so a scan may keep running while the file is written; the restore merges row by row and never overwrites a job that already exists there. Each unfinished job arrives waiting for a deliberate Resume, and a scan that was still running on the old box is marked `interrupted` with its auto-resume time cleared — nothing starts sending traffic from a new IP on its own. Secrets stay behind: the Kasaro key, the MCP token and exporter tokens are sealed by the writing machine's keychain, so they are removed from the file and the restore asks for them again. Saved proxy pools and each job's own proxy list are plain text inside `jobs.db` and do travel, so treat the file like a password.
 

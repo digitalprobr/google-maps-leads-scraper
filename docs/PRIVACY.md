@@ -11,6 +11,8 @@ Everything is in one folder on your computer:
 - macOS and Linux: `~/.gmaps-scraper`
 - Windows: your user profile folder, `.gmaps-scraper`
 
+Settings → **Data Folder** can point that at another folder you own, such as a drive you carry or a share. `~/.gmaps-scraper/location.json` then holds the path and nothing else — no leads, no keys — and the app keeps using the built-in folder whenever the chosen one is unreachable. `GMAPS_DATA_DIR` overrules both, for the app and for the command-line helper. Moving the folder does not move or copy anything: the data stays where it was written until you use a transfer file.
+
 It holds `jobs.db`, `scan.db`, `reviews.db`, `telemetry.db`, the browser identities and any exports you make. The desktop app's command-line helper honours `GMAPS_DATA_DIR`, which changes that folder.
 
 The headless `mapreach` command keeps its own database, at `~/.mapreach/mapreach.db` by default. Use `mapreach --db <file>` to choose another file. It does not read `GMAPS_DATA_DIR`.

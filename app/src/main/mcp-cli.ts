@@ -13,9 +13,9 @@
  *
  * stdout carries the protocol: nothing else may print to it.
  */
-import os from "os";
 import path from "path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { resolveDataLocation } from "./data-location";
 import { PluginSettingsStore } from "./plugins/settings";
 import { JobStore } from "./store/jobs";
 import { ScanStore } from "./store/scan-store";
@@ -25,7 +25,8 @@ async function main(): Promise<void> {
   // Anything that logs to stdout would corrupt the JSON-RPC stream.
   // eslint-disable-next-line no-console -- redirecting, not logging
   console.log = console.error;
-  const dataDir = process.env.GMAPS_DATA_DIR || path.join(os.homedir(), ".gmaps-scraper");
+  // The same folder the desktop app opened, including one chosen in its Settings.
+  const dataDir = resolveDataLocation().dir;
   const jobs = new JobStore(path.join(dataDir, "jobs.db"));
   const places = new ScanStore(path.join(dataDir, "scan.db"));
   // No keychain outside Electron: encrypted secrets read as empty, so remote

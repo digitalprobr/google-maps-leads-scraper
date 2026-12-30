@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The data folder is yours to pick.** Settings → **Data Folder** shows where the jobs, checkpoints, leads and settings live, and lets you point them at another folder — an SSD, a drive you carry, a share both computers can see. Choosing one records a pointer in `~/.gmaps-scraper/location.json` and the app opens that folder after a restart; it copies nothing. Before you commit, the card says what is already inside (`12 jobs, 3 waiting to resume, 1,240 leads, 18 MB`), warns that running scans will be paused, and reminds you that a transfer file is what carries work across. An unusable folder is refused with a reason — your home folder itself, the top of a drive, a read-only or missing path, or a folder inside the app that an update would replace — and a pointer left aimed at an unmounted drive falls back to the built-in folder and says so instead of failing to start. `GMAPS_DATA_DIR` still overrules both, and the MCP command-line helper reads the same pointer, so an agent and the app look at one database instead of two. Downloaded plugin builds stay in `~/.gmaps-scraper/plugins`: they belong to the install, not to your leads.
+
 ## [2.8.0] - 2026-12-30
 
 ### Added

@@ -61,6 +61,11 @@ const api: ApiInterface = {
   exportTransfer: (opts) => ipcRenderer.invoke("transfer:export", opts),
   importTransfer: () => ipcRenderer.invoke("transfer:import"),
 
+  getDataLocation: () => ipcRenderer.invoke("data:location"),
+  pickDataDir: () => ipcRenderer.invoke("data:pick"),
+  applyDataDir: (dir) => ipcRenderer.invoke("data:apply", { dir }),
+  restartApp: () => ipcRenderer.invoke("data:restart"),
+
   onEvent: (event, callback) => {
     const handler = (_e: Electron.IpcRendererEvent, ...args: unknown[]) => callback(...args);
     ipcRenderer.on(event, handler);
