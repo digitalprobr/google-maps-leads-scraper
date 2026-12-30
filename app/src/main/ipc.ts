@@ -21,6 +21,7 @@ import {
   AreaCampaignStartSchema,
   CampaignIdSchema,
   CampaignStartSchema,
+  DataDirSchema,
   GroupJobsSchema,
   JobIdSchema,
   RenameCampaignSchema,
@@ -40,6 +41,13 @@ import {
 } from "./plugins/settings";
 import { BUNDLE_EXTENSION } from "./transfer/bundle";
 import { TransferService } from "./transfer/service";
+import {
+  checkFolder,
+  defaultDataDir,
+  peekDataDir,
+  resolveDataLocation,
+  writeChosenDir,
+} from "./data-location";
 import { identityContextOptions } from "./scraper/browser";
 import { runDetectors, type DetectorReport } from "./scraper/detectors";
 import {
@@ -64,7 +72,17 @@ const execFileAsync = promisify(execFile);
 
 const log = moduleLogger("ipc");
 
-const DATA_DIR = path.join(os.homedir(), ".gmaps-scraper");
+/**
+ * Where the databases live. Settings can point the app at another folder, and the
+ * choice is recorded in the default folder, so this reads it once at startup: the
+ * stores are opened here and never reopened.
+ */
+const DATA_LOCATION = resolveDataLocation({
+  home: os.homedir(),
+  // A pointer left inside the app's own files would be wiped by the next update.
+  forbidden: [process.resourcesPath],
+});
+const DATA_DIR = DATA_LOCATION.dir;
 const DATA_FOLDER = path.join(DATA_DIR, "data");
 const DB_PATH = path.join(DATA_DIR, "jobs.db");
 const TELEMETRY_DB_PATH = path.join(DATA_DIR, "telemetry.db");
@@ -798,6 +816,76 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
           ? "bundled"
           : "missing",
     };
+  });
+
+  // ─── Which folder holds the data ──────────────────────────────────────────────
+
+  /**
+   * Folder roots the app owns and replaces when it updates. Data kept inside one
+   * of them would disappear on the next version.
+   */
+  function forbiddenDataRoots(): string[] {
+    return [process.resourcesPath, app.getAppPath(), app.getPath("temp")].filter(Boolean);
+  }
+
+  /** Where the app is working now, and what decided it. */
+  ipcMain.handle("data:location", () => ({
+    dir: DATA_DIR,
+    defaultDir: defaultDataDir(),
+    source: DATA_LOCATION.source,
+    note: DATA_LOCATION.note,
+    /** The stores are opened once, at startup, so any change waits for a relaunch. */
+    needsRestart: true,
+  }));
+
+  /** Asks for a folder and reports what is already in it. Changes nothing. */
+  ipcMain.handle("data:pick", async () => {
+    const win = getWindow();
+    if (!win) throw new Error("No window to ask which folder to use");
+    const picked = await dialog.showOpenDialog(win, {
+      title: "Choose where the app keeps its data",
+      message:
+        "The jobs, checkpoints, leads and settings folder. Nothing is copied — this only says where they live.",
+      buttonLabel: "Choose this folder",
+      properties: ["openDirectory", "createDirectory"],
+      defaultPath: DATA_DIR,
+    });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    const dir = picked.filePaths[0];
+    return {
+      dir,
+      check: checkFolder(dir, { home: os.homedir(), forbidden: forbiddenDataRoots() }),
+      peek: peekDataDir(dir),
+      // Restarting pauses these; the card has to say so before offering it.
+      running: jobStore?.all().filter((j) => j.status === "running").length ?? 0,
+    };
+  });
+
+  /**
+   * Record the choice. The app keeps working in the old folder until it restarts,
+   * which is why the card asks for a click before relaunching.
+   */
+  ipcMain.handle("data:apply", (_e, req) => {
+    const dir = DataDirSchema.parse(req).dir;
+    const check = checkFolder(dir, { home: os.homedir(), forbidden: forbiddenDataRoots() });
+    if (!check.ok) throw new Error(check.reason);
+    // Pointing back at the built-in folder is a reset, not a redirect to itself.
+    if (check.isDefault) writeChosenDir(null);
+    else writeChosenDir(dir);
+    log.info(
+      `Data folder recorded: ${check.isDefault ? defaultDataDir() : dir} (restart to apply)`
+    );
+    return { dir: check.isDefault ? defaultDataDir() : dir, cleared: check.isDefault };
+  });
+
+  /**
+   * Relaunch so the new folder is the one opened at startup. Jobs are stopped by
+   * the quit itself, and come back as interrupted — the same honest pause the app
+   * already gives when it is closed mid-scan.
+   */
+  ipcMain.handle("data:restart", () => {
+    app.relaunch();
+    app.quit();
   });
 
   // ─── Transfer to another machine ────────────────────────────────────────────

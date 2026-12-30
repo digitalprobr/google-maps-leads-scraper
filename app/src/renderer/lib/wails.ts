@@ -41,6 +41,11 @@ export type {
   CampaignRequest,
   CampaignSummary,
   ConfigField,
+  DataDirApplied,
+  DataDirCheck,
+  DataDirPeek,
+  DataDirPick,
+  DataLocationInfo,
   DetectorReport,
   DetectorSiteResult,
   ExporterConfig,
@@ -168,6 +173,11 @@ export const api = {
   exportTransfer: (opts?: { includeResults?: boolean; includeIdentities?: boolean }) =>
     callApi((a) => a.exportTransfer(opts)),
   importTransfer: (): Promise<TransferImportSummary | null> => callApi((a) => a.importTransfer()),
+
+  getDataLocation: () => callApi((a) => a.getDataLocation()),
+  pickDataDir: () => callApi((a) => a.pickDataDir()),
+  applyDataDir: (dir: string) => callApi((a) => a.applyDataDir(dir)),
+  restartApp: (): Promise<void> => callApi((a) => a.restartApp()),
 };
 
 /** Secret fields come back from getPluginSettings masked as this value. */

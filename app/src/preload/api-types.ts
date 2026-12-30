@@ -490,6 +490,58 @@ export interface TransferImportSummary {
   notes: string[];
 }
 
+// ─── Which folder holds the data (mirrors src/main/data-location.ts) ────────
+
+export interface DataLocationInfo {
+  /** Where the app is working now, which is this folder until it restarts. */
+  dir: string;
+  /** The built-in folder, which also holds the pointer to any other one. */
+  defaultDir: string;
+  /** Which rule decided: an environment variable, a recorded choice, or neither. */
+  source: "env" | "chosen" | "default";
+  /** Why a recorded folder was passed over; null when nothing was overridden. */
+  note: string | null;
+  /** The databases are opened at startup, so a recorded change waits for that. */
+  needsRestart: boolean;
+}
+
+export interface DataDirCheck {
+  ok: boolean;
+  /** What to show when the folder will not do. */
+  reason: string;
+  /** The built-in folder, so applying it clears the choice instead of redirecting. */
+  isDefault: boolean;
+}
+
+/** What a folder already holds, so switching is not a surprise. */
+export interface DataDirPeek {
+  exists: boolean;
+  writable: boolean;
+  /** Which of the four databases are here. Empty means the folder starts fresh. */
+  databases: string[];
+  jobs: number;
+  /** Jobs in there that are waiting on a Resume click. */
+  waiting: number;
+  leads: number;
+  bytes: number;
+  error: string | null;
+}
+
+export interface DataDirPick {
+  dir: string;
+  check: DataDirCheck;
+  peek: DataDirPeek;
+  /** Scans running right now, which a restart would pause. */
+  running: number;
+}
+
+export interface DataDirApplied {
+  /** The folder the app will use once it restarts. */
+  dir: string;
+  /** True when the built-in folder was chosen, which clears the recorded one. */
+  cleared: boolean;
+}
+
 /** The API the preload script exposes as `window.api`. */
 export interface ApiInterface {
   /** Group existing jobs into one campaign (nothing is started or stopped). */
@@ -579,5 +631,17 @@ export interface ApiInterface {
   }): Promise<TransferExportSummary | null>;
   /** Restore a chosen transfer file: merges, and never overwrites what is here. */
   importTransfer(): Promise<TransferImportSummary | null>;
+  /**
+   * The folder the app keeps its databases in, and what decided it: a recorded
+   * choice in Settings, `GMAPS_DATA_DIR`, or the built-in one.
+   */
+  getDataLocation(): Promise<DataLocationInfo>;
+  /** Asks for a folder and reports what is in it. Changes nothing; null on cancel. */
+  pickDataDir(): Promise<DataDirPick | null>;
+  /** Record the choice, which the app starts using on its next launch. Choosing the
+   * built-in folder clears the recorded one. */
+  applyDataDir(dir: string): Promise<DataDirApplied>;
+  /** Relaunch, because the databases are opened once at startup. */
+  restartApp(): Promise<void>;
   onEvent(event: ApiEvent, callback: (...args: unknown[]) => void): () => void;
 }
