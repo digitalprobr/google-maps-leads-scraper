@@ -15,7 +15,8 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["src/renderer/*"]
-    }
+    },
+    "ignoreDeprecations": "6.0"
   },
   "include": ["src/renderer", "src/preload"],
   "exclude": ["node_modules", "dist"]

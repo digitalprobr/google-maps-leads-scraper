@@ -6,10 +6,11 @@
  * Right: the map, showing the outline and one circle per chunk, coloured by
  * how that chunk is doing.
  */
+import L from "leaflet";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Globe, Loader2, Pause, Play, Search, Square, Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Circle, GeoJSON, MapContainer, TileLayer, useMap } from "react-leaflet";
+import { Circle, GeoJSON, MapContainer, Marker, TileLayer, useMap } from "react-leaflet";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,14 @@ function chunkColour(status: string, p: MapPalette): { color: string; fill: numb
     default:
       return { color: p.muted, fill: 0.02 };
   }
+}
+
+/** Always-visible, non-interactive label centred on each chunk circle. */
+function chunkLabelIcon(label: string, p: MapPalette): L.DivIcon {
+  return L.divIcon({
+    className: "chunk-label",
+    html: `<span style="font-size:11px;font-weight:700;letter-spacing:0.3px;color:${p.ink};background:${p.paper};border:1px solid ${p.rule};border-radius:4px;padding:2px 6px;white-space:nowrap;line-height:1;box-shadow:0 1px 3px rgba(0,0,0,0.2);">${label}</span>`,
+  });
 }
 
 function Fit({ bounds }: { bounds: [[number, number], [number, number]] | null }) {
@@ -105,12 +114,20 @@ function CampaignMap({
       {chunks.map((c) => {
         const { color, fill } = chunkColour(c.status, palette);
         return (
-          <Circle
-            key={c.key}
-            center={[c.lat, c.lon]}
-            radius={c.radius_m}
-            pathOptions={{ color, fillColor: color, fillOpacity: fill, weight: 1 }}
-          />
+          <>
+            <Circle
+              key={c.key}
+              center={[c.lat, c.lon]}
+              radius={c.radius_m}
+              pathOptions={{ color, fillColor: color, fillOpacity: fill, weight: 1 }}
+            />
+            <Marker
+              key={`${c.key}-label`}
+              position={[c.lat, c.lon]}
+              icon={chunkLabelIcon(c.label, palette)}
+              interactive={false}
+            />
+          </>
         );
       })}
     </MapContainer>
@@ -355,7 +372,7 @@ export function CampaignsView() {
 
   return (
     <div className="flex h-full overflow-hidden">
-      <div className="flex w-[380px] shrink-0 flex-col gap-5 overflow-y-auto border-r px-5 py-5 max-lg:w-[320px]">
+      <div className="flex w-95 shrink-0 flex-col gap-5 overflow-y-auto border-r px-5 py-5 max-lg:w-[320px]">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">Campaigns</h1>
           <p className="text-xs text-muted-foreground">
@@ -479,7 +496,7 @@ export function CampaignsView() {
             placeholder={"Keywords, one per line\nIT company\nsoftware company"}
             value={keywords}
             onChange={(e) => setKeywords(e.target.value)}
-            className="min-h-[84px] text-xs"
+            className="min-h-21 text-xs"
           />
 
           <div className="space-y-1.5">
@@ -596,7 +613,7 @@ export function CampaignsView() {
                 is longer.
               </div>
               {plan.warnings.map((w) => (
-                <p key={w} className="text-[var(--color-accent-2)]">
+                <p key={w} className="text-amber">
                   {w}
                 </p>
               ))}

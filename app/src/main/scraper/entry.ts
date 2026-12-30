@@ -381,7 +381,12 @@ export function entryFromPlaceArray(darray: unknown[], reviewCountOnly = false):
   entry.status = digStr(darray, 34, 4, 4) || digStr(darray, 88, 0);
   entry.description = digStr(darray, 32, 1, 1);
   entry.reviewsLink = digStr(darray, 4, 3, 0);
-  entry.thumbnail = digStr(darray, 72, 0, 1, 6, 0);
+  // Google's current search/place payload carries the place's thumbnail (profile
+  // photo) as a bare googleusercontent photo URL at darray[157]. The historic
+  // path [72, 0, 1, 6, 0] is empty in search responses, which left the CSV
+  // thumbnail column blank for every row. Try the current path first and fall
+  // back to the legacy one for place pages / future formats.
+  entry.thumbnail = digStr(darray, 157) || digStr(darray, 72, 0, 1, 6, 0);
   entry.timezone = digStr(darray, 30);
   entry.priceRange = digStr(darray, 4, 2);
   entry.placeId = digStr(darray, 78);
