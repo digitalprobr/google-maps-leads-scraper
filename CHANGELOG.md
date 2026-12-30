@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-31
+
+### Changed
+- **Settings opens as four tabs.** It was one long scroll of ten peer cards, so the proxy setup that decides whether a job gets blocked sat under six cards of theme and updater noise. **General** holds Appearance, Browser, Avoiding blocks and Software Updates; **Proxies** holds the Kasaro key and the pool you paste; **Plugins** holds engines, exporters, AI agents, the bot-detector check, installed plugins and Scraper Health; **Data** holds the data folder and the transfer file. Same settings, same saves, one click from the top instead of a scroll.
+- **Kasaro is one click.** Paste the key and press **Connect**: that saves it, switches it on, and sends one request through every sticky session a job would build from it. The enable switch is gone — Connect switches it on, and **Turn off** beside Reconnect switches it back — while Target and Sessions fold into a collapsed **Target and session count** panel, because four sessions to any exit Kasaro has is a working default and most keys want exactly that. Changing the target or the count clears the previous `connected 4/4` badge, which tested a route that no longer exists, and a probe where nothing gets through says so in the summary line instead of still claiming the sessions are in use.
+
 ## [2.9.2] - 2026-12-30
 
 ### Fixed
