@@ -344,7 +344,8 @@ export function cidFromDataId(dataId: string): string {
  * jd[6]) and each search result (item[14]) use the SAME structure, so a
  * search response already carries almost every field the place page has
  * (verified: 37/43 identical; the place page only adds review snippets,
- * reviews-per-rating, owner, thumbnail, plus code). That lets us skip the
+ * reviews-per-rating, owner, the image gallery, plus code — a search result
+ * carries its own photo, at 157). That lets us skip the
  * ~4.5 s browser visit per place for normal lead scraping.
  */
 export function entryFromPlaceArray(darray: unknown[], reviewCountOnly = false): Entry {
@@ -381,7 +382,9 @@ export function entryFromPlaceArray(darray: unknown[], reviewCountOnly = false):
   entry.status = digStr(darray, 34, 4, 4) || digStr(darray, 88, 0);
   entry.description = digStr(darray, 32, 1, 1);
   entry.reviewsLink = digStr(darray, 4, 3, 0);
-  entry.thumbnail = digStr(darray, 72, 0, 1, 6, 0);
+  // 157 is the results-list photo; 72 is the place-page one, which search
+  // responses leave null.
+  entry.thumbnail = digStr(darray, 157) || digStr(darray, 72, 0, 1, 6, 0);
   entry.timezone = digStr(darray, 30);
   entry.priceRange = digStr(darray, 4, 2);
   entry.placeId = digStr(darray, 78);

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The `thumbnail` column carries the photo.** CSV exports had the header but an empty cell on every row, because the place-photo lookup only knew where the full place page keeps it — a search result leaves that spot null, and normal scraping reads search results. Each business's own photo is now read from the search result, falling back to the place-page location, so job exports and campaign exports both fill the column. Reported by @digitalprobr in #67.
+
 ## [2.9.1] - 2026-12-30
 
 ### Fixed

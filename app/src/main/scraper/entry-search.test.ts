@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
 import { classifySearchResponse } from "./cell-search";
-import { cidFromDataId } from "./entry";
+import { cidFromDataId, entryFromPlaceArray } from "./entry";
 
 // Trimmed real response (2 businesses) captured 2026-11-27 for "dentist", Dubai.
 const body = fs.readFileSync(path.join(__dirname, "__fixtures__/search-dentist-dubai.txt"), "utf8");
@@ -30,6 +30,40 @@ describe("search response → full place details", () => {
     expect(e.cid).toBe(cidFromDataId(e.dataId));
     expect(e.link).toContain(e.cid);
     expect(e.openHours && Object.keys(e.openHours).length).toBeGreaterThan(0);
+  });
+
+  // Issue #67: the column exported empty because index 72 is null in a search
+  // response, so no lead had a photo.
+  it("fills the thumbnail column from the results-list photo", () => {
+    const [first, second] = entries;
+    expect(first!.thumbnail).toMatch(/^https:\/\/lh\d+\.googleusercontent\.com\/.+\/photo\.jpg$/);
+    expect(second!.thumbnail).toMatch(/^https:\/\/lh\d+\.googleusercontent\.com\/.+\/photo\.jpg$/);
+    expect(second!.thumbnail).not.toBe(first!.thumbnail);
+  });
+});
+
+describe("thumbnail fallback", () => {
+  // d[72][0][1][6][0] is where the place page carries the photo.
+  function placePage(url: string): unknown[] {
+    const mid: unknown[] = [];
+    mid[6] = [url];
+    const inner: unknown[] = [];
+    inner[1] = mid;
+    const d: unknown[] = [];
+    d[72] = [inner];
+    return d;
+  }
+
+  it("reads the place-page photo when the results-list one is absent", () => {
+    expect(
+      entryFromPlaceArray(placePage("https://lh5.googleusercontent.com/p/x=w400")).thumbnail
+    ).toBe("https://lh5.googleusercontent.com/p/x=w400");
+  });
+
+  it("prefers the results-list photo when both are present", () => {
+    const d = placePage("https://lh5.googleusercontent.com/p/place");
+    d[157] = "https://lh3.googleusercontent.com/a/result";
+    expect(entryFromPlaceArray(d).thumbnail).toBe("https://lh3.googleusercontent.com/a/result");
   });
 });
 
