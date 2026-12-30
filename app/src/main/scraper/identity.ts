@@ -26,6 +26,25 @@ export function identityFile(dir: string, key: string): string {
   return path.join(dir, `identity-${hash}.json`);
 }
 
+/**
+ * Playwright parses the cookie file on every context build, so a truncated or
+ * malformed one fails every keyword of every job on that exit. Delete anything
+ * unusable instead: the exit loses its warm cookies and rebuilds them.
+ */
+function pruneUnusableState(file: string): void {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    fs.rmSync(file, { force: true });
+    return;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    fs.rmSync(file, { force: true });
+  }
+}
+
 export class IdentityPool {
   private readonly contexts = new Map<string, BrowserContext>();
 
@@ -38,10 +57,12 @@ export class IdentityPool {
     if (existing) return existing;
 
     fs.mkdirSync(this.dir, { recursive: true });
+    const statePath = identityFile(this.dir, key);
+    pruneUnusableState(statePath);
     const ctx = await launched.browser.newContext(
       identityContextOptions(launched, {
         ...(proxyRaw ? { proxy: parseProxy(proxyRaw) } : {}),
-        storageStatePath: identityFile(this.dir, key),
+        storageStatePath: statePath,
       })
     );
     this.contexts.set(key, ctx);
@@ -51,7 +72,16 @@ export class IdentityPool {
   /** Persist each identity's cookies so the next job starts warm. */
   async save(): Promise<void> {
     for (const [key, ctx] of this.contexts) {
-      await ctx.storageState({ path: identityFile(this.dir, key) }).catch(() => {});
+      const file = identityFile(this.dir, key);
+      // Playwright truncates the target before writing, so a quit mid-save used
+      // to leave a half-written file behind. Write aside, then swap it in.
+      const tmp = `${file}.${process.pid}.saving`;
+      try {
+        await ctx.storageState({ path: tmp });
+        fs.renameSync(tmp, file);
+      } catch {
+        fs.rmSync(tmp, { force: true });
+      }
     }
   }
 

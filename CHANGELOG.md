@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Resume resumes.** Quitting or crashing the app while it saved a browser identity could leave that cookie file half-written — a few bytes, or nothing at all. Playwright parses the file every time it opens a context, so from then on every keyword of every job on that exit failed within a second of starting: Resume looked like it did nothing, and the job went straight back to `paused` with its work still queued. An unusable identity file is now discarded before a job starts, so that exit simply begins cold and rebuilds its cookies, and saves go to a side file that is renamed into place, so an interrupted save leaves the previous cookies intact instead of breaking the next run. Deleting the broken file by hand (the `identities` folder next to your data folder) is the workaround for a build before this one.
+
 ## [2.9.0] - 2026-12-30
 
 ### Added
