@@ -390,8 +390,8 @@ export function CampaignsView() {
                   key={c.id}
                   type="button"
                   onClick={() => setSelected(selected === c.id ? null : c.id)}
-                  className={`w-full rounded-[var(--radius-control)] border px-3 py-2 text-left text-xs ${
-                    selected === c.id ? "border-[var(--color-accent)] bg-[var(--color-fill-1)]" : ""
+                  className={`w-full rounded-(--radius-control) border px-3 py-2 text-left text-xs ${
+                    selected === c.id ? "border-(--color-accent) bg-(--color-fill-1)" : ""
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -410,7 +410,7 @@ export function CampaignsView() {
 
         {/* The selected campaign */}
         {selected && sel && (
-          <section className="space-y-3 rounded-[var(--radius-card)] bg-[var(--color-fill-1)] p-3 text-xs">
+          <section className="space-y-3 rounded-(--radius-card) bg-(--color-fill-1) p-3 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-medium">{sel.name}</span>
               <StatusBadge status={sel.status} />
@@ -526,7 +526,7 @@ export function CampaignsView() {
                 {candidates.map((c, i) => (
                   <label
                     key={i}
-                    className="flex cursor-pointer items-start gap-2 rounded-[var(--radius-control)] px-2 py-1 text-xs hover:bg-[var(--color-fill-1)]"
+                    className="flex cursor-pointer items-start gap-2 rounded-(--radius-control) px-2 py-1 text-xs hover:bg-(--color-fill-1)"
                   >
                     <input
                       type="radio"
@@ -597,7 +597,7 @@ export function CampaignsView() {
             </p>
           )}
           {plan && !planning && (
-            <div className="space-y-1.5 rounded-[var(--radius-control)] bg-[var(--color-fill-1)] p-3 text-xs">
+            <div className="space-y-1.5 rounded-(--radius-control) bg-(--color-fill-1) p-3 text-xs">
               <div className="font-medium tabular-nums">
                 {plan.tooMany
                   ? `${plan.chunkCount.toLocaleString()} chunks needed`
@@ -631,7 +631,7 @@ export function CampaignsView() {
         <CampaignMap outline={view.outline} chunks={view.chunks} bounds={view.bounds} />
         {!view.outline && view.chunks.length === 0 && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <p className="rounded-[var(--radius-control)] bg-card/90 px-3 py-2 text-xs text-muted-foreground shadow-[var(--shadow-card)]">
+            <p className="rounded-(--radius-control) bg-card/90 px-3 py-2 text-xs text-muted-foreground shadow-(--shadow-card)">
               Find a place or load an outline to see how it will be split.
             </p>
           </div>
