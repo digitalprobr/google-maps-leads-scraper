@@ -99,7 +99,13 @@ describe("bundle container", () => {
       entries: [{ name: "plugins.json", file: src }],
       createdWith: "2.7.0",
     });
-    expect(fs.statSync(dest).mode & 0o777).toBe(0o600);
+    // NTFS has no owner-only mode bits (a plain file reports 0o666 there), so this
+    // is a POSIX claim only: on Windows the file simply inherits the folder's ACL.
+    if (process.platform === "win32") {
+      expect(fs.existsSync(dest)).toBe(true);
+    } else {
+      expect(fs.statSync(dest).mode & 0o777).toBe(0o600);
+    }
   });
 
   it("lets the caller leave names it does not recognise on disk", async () => {
