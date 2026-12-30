@@ -141,6 +141,17 @@ On the other computer: **Settings → Restore from Transfer File**, pick the fil
 - **Secrets stay behind.** The Kasaro key, the MCP token and exporter passwords are sealed by the machine that wrote them, so they are not in the file — paste them again on the other machine before resuming. Saved proxy pools and each job's own proxy list *are* in the file, credentials included, so treat it like a password.
 - **Two choices when writing.** Result files (each job's CSV and tile log) travel by default. The warmed browser identities per exit IP do not — tick them and the other machine skips warming up, but whoever holds the file then holds those Google sessions.
 
+### The order that works
+
+1. **On the machine that has the work.** Settings → **Create Transfer File** → save the `.gmt` wherever you like: a stick, your Desktop, a folder both machines can see. The card lists what goes in — jobs, checkpoints, leads, result files, campaigns, plugin settings. Leave *Browser identities* unticked unless you want the second machine to skip warming up.
+2. **Carry the file across.** Nothing is uploaded anywhere by the app; moving the file is your own action. Treat it like a password, because the proxy pools inside it are plain text.
+3. **On the other machine, install the app.** Same version or newer — see [Download](#download). An older install may not recognise a newer file.
+4. **Settings → Restore from Transfer File**, pick the file, read the report. It says how many jobs arrived, how many were already here, and which secrets did not travel.
+5. **Paste the secrets again.** The Kasaro key in Settings → Proxies, the MCP token and exporter passwords in Settings → Plugins. They were sealed by the first machine's keychain, so no other machine can open them — put them back before resuming work that needs those routes.
+6. **Jobs → Resume.** Every unfinished job waits there, none running. Press Resume on the ones you want, and the checkpoint decides what is left.
+
+You can run it in the other direction too — scan for a while on the second machine, make a new `.gmt`, restore it on the first. New leads and tile results arrive as new rows; a job that exists on both keeps the copy this machine already had, so the sensible habit is one machine at a time for a given job.
+
 ## Plugins and exporters
 
 Every swappable part is a plugin with its licence and platforms declared. **Settings → Plugins** only offers what can run on your machine.
