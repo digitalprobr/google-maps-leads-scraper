@@ -1,205 +1,180 @@
-# Hexagon chunks and the Trim tool
+# Chunk shapes and the Trim tool
 
-Two stages, each one shippable on its own:
+Two stages:
 
-1. **Hexagon chunks** - a chunk stops being a circle and becomes one hexagon cell of a hex lattice. Neighbouring chunks share an edge instead of overlapping, and a tile belongs to one chunk only.
-2. **Trim tool** - one button and a confirm dialog: every chunk is clipped to the city outline, so nothing outside the city limit is searched.
+1. **Hexagon chunks** - shipped. A chunk is one cell of a hex lattice instead of a circle; neighbours share an edge and a tile belongs to one chunk only.
+2. **Trim tool** - the plan below: one button and a confirm dialog; every chunk is clipped to the city outline, so nothing outside the city limit is searched.
 
-No database migration in either stage. Both add optional JSON fields (`jobs.data.chunk_area`) that older rows simply do not have, so existing campaigns keep running exactly as they do today.
+No database migration in either stage. `jobs.data.chunk_area` is an optional JSON field; rows without it keep the old circle behaviour.
 
 ---
 
-## 1. What the code does today
+## 0. The model: one field, two shapes
+
+A chunk always carries a polygon in `chunk_area`. There is no "trimmed" flag and no second code path:
+
+| Shape | When | Comes from |
+| --- | --- | --- |
+| Hexagon | every chunk, on creation | the hex lattice cell (`hexRing`) |
+| Polygon | after the user trims | hexagon ∩ city outline (`clipArea`) |
+
+Both are the same `{ type: "MultiPolygon", coordinates }` value, and every consumer is already generic:
+
+- tile filter: the tile's **centre lies inside** `chunk_area` (`insideAreaTileFilter`, `geometry.ts:147`)
+- result filter: `pointInArea(chunkArea, …)` (`grid-scan.ts:263`)
+- map: `<GeoJSON data={c.area}>` when `chunk_area` exists, `<Circle>` for legacy jobs (`campaigns-view.tsx:120-130`)
+- planner count: `planBaseTiles(lat, lon, R, zoom, keep)` on the same polygon (`campaign-planner.ts:167-170`)
+
+Trimming therefore changes **the value of `chunk_area`**, not the pipeline: same filters, same scan, same store, same map code.
+
+One special case already shipped: a **lone chunk** owns the outline itself (`campaign-planner.ts:162-166`). With one chunk there is no neighbour to share an edge with, so a hexagon around the area would only add searches on ground outside the outline. Trim is a no-op for that case.
+
+---
+
+## 1. Stage 1 as shipped
 
 | Fact | Where |
 | --- | --- |
-| A chunk is a circle only: `{ label, lat, lon, radius_m }` | `app/src/main/campaign-planner.ts:131-136` |
-| Chunk centres come from a hex lattice, but each chunk is drawn and searched as a **circle** | `app/src/main/scraper/geometry.ts:216-245` (`coverWithCircles`) |
-| Tiles are clipped to the circle only - the polygon is never consulted | `app/src/main/scraper/grid.ts:175-189` (`clipAndOrderCells`), `grid.ts:208-218` (`planBaseTiles`) |
-| Results are filtered by distance to the circle centre | `app/src/main/scraper/grid-scan.ts:238` + `app/src/main/scraper/entry.ts:274` |
-| The campaign outline is used only **after** the searches, to throw leads away | `app/src/main/campaign-service.ts:331` (`mergedLeads`) |
-| The tile estimate counts the whole circle, so the "4.0 h" preview is wrong | `app/src/main/campaign-planner.ts:111` |
-| Chunk fields are sent to a job as `lat`, `lon`, `radius` | `app/src/main/campaign-service.ts:219-221` |
-| The engine builds the scanner from `data.radius` | `app/src/main/scraper/engine.ts:358-364`, `engine.ts:574-580` |
-| The map draws one `<Circle>` per chunk | `app/src/renderer/views/campaigns-view.tsx:114-125` |
+| Chunk polygon = hexagon lattice cell, `hexRing` corners at `30° + 60k`, rows `1.5·R` apart | `geometry.ts:240-253` (`hexRing`), `264-274` (`coverWithHexagons`) |
+| A tile belongs to the chunk when its **centre is inside** the polygon | `geometry.ts:147-149` (`insideAreaTileFilter`), `grid-scan.ts:139` |
+| Plan and scan use the same filter and the same polygon | `campaign-planner.ts:72-74`, `167-170` |
+| A polygon smaller than one tile keeps the nearest tile instead of planning 0 tiles | `grid.ts:184-203` (`clipAndOrderCells`) |
+| Tile estimate builds its grid at the chunk's own longitude | `campaign-planner.ts:82-90` (`tileCount(lat, lon, …)`) |
+| Lone chunk of an area campaign owns the outline itself | `campaign-planner.ts:162-166` |
+| Types: `JobData.chunk_area`, `CampaignDetails.chunks[].area`, `MapChunk.area` | `store/jobs.ts:60`, `campaign-service.ts:142`, `campaigns-view.tsx:86` |
 
-Why circles are expensive, in numbers:
+Three things were corrected against the first version of this document:
 
-- The lattice has nearest-neighbour spacing `sqrt(3)*R`, so one lattice cell is a hexagon of area `(3*sqrt(3)/2)*R^2 = 2.598*R^2`.
-- The circle drawn on that cell has area `pi*R^2 = 3.142*R^2`.
-- Circles therefore search **21% more area per cell** than the hexagon that actually owns the cell, and every shared border is searched twice.
+1. **Rule: centre inside, not "square touches".** "Touches" kept every tile whose footprint overlapped the hexagon, which is its whole bounding square on a coarse grid: a 4×4 chunk kept 16 tiles of 16, a 3 km hexagon kept 185 tiles instead of 148 (25 % of the searches wasted on tiles whose results `pointInArea` then dropped).
+2. **Coverage still holds without the loose rule.** The search viewport is 600×800 px for a tile of 0.6 × the 600 px width, so a tile's viewport reaches 0.83 tile widths sideways and 1.11 up and down, while the nearest tile centre is at most 0.71 tile widths away (half diagonal). Measured: 0.00 % of a hexagon lattice uncovered across 400-tile chunks.
+3. **An empty raster is a silent failure.** With the centre rule a polygon smaller than a tile holds no tile centre; `clipAndOrderCells` now keeps the tile over the centre, otherwise the scan would finish "completed" having searched nothing.
 
 ---
 
-## 2. Target model
+## 2. Stage 2 - Trim tool
 
-A chunk becomes:
+### 2.1 What trimming does
 
-```ts
-interface CampaignChunk {
-  label: string;
-  lat: number;      // hexagon centre
-  lon: number;
-  radius_m: number; // hexagon circumradius - drives the tile grid (see below)
-  area?: GeoJsonMultiPolygon; // the region this chunk really searches
-}
-```
+For a multi-chunk campaign: replace each chunk's hexagon with **hexagon ∩ city outline**, drop the chunks that leave nothing, and count the tiles on the result. A chunk goes from 6 corners to a polygon: it may be concave, have holes, or be several pieces.
 
-- `lat/lon/radius_m` stay: the tile grid is generated inside that bounding circle, which is exactly the hexagon's bounding circle (`hexagon is a subset of circle(R)`). No new bbox code, and old jobs without `area` keep the circle behaviour.
-- `area` is the source of truth for what is searched:
-  - **Stage 1**: the full hexagon ring (6 vertices).
-  - **Stage 2**: hexagon intersect city outline.
+Nothing else changes. `chunk_area` is that polygon; the tile rule, the result filter, the map and the store keep working on it unchanged.
 
-One rule for every consumer: **a tile counts only when it is inside the chunk's `area`**; a result counts only when it is inside the same polygon. Because `area is a subset of circle(R)`, the existing radius test can stay as a cheap first pass.
+### 2.2 Geometry: the intersection
 
----
+`npm install polygon-clipping` (MIT, pure JS, no native build). Needed for a correct `A ∩ B` on real outlines: Sutherland-Hodgman is only exact with a convex *clipper* and needs per-ring care with holes.
 
-## 3. Stage 1 - Hexagon chunks
-
-### 3.1 `app/src/main/scraper/geometry.ts` (pure geometry, no dependencies)
-
-Add:
-
-```ts
-/** One hexagon cell on the same lattice coverWithCircles already uses. */
-export function hexRing(lat: number, lon: number, radiusKm: number): Ring;
-export interface HexCell { lat: number; lon: number; ring: Ring }
-/** Hexagon cells covering the area (same lattice, same centre-out order). */
-export function coverWithHexagons(area: Area, radiusKm: number): HexCell[];
-```
-
-- `hexRing`: 6 vertices at angles `30 + 60k` degrees, x scaled by `1/cos(lat)`. Those are the Voronoi corners of the existing lattice (rows `1.5*R` apart, alternating `sqrt(3)*R/2` offset), so adjacent cells share an edge and no point falls between them.
-- `coverWithHexagons`: the loop of `coverWithCircles` (geometry.ts:216-245), keeping a cell when `distanceToAreaKm(area, lat, lon) <= radiusKm`, sorted centre-outwards.
-- Delete `coverWithCircles` (its only caller is `campaign-planner.ts:108`) and move `geometry.test.ts:147-185` to hexagons.
-
-### 3.2 `app/src/main/scraper/grid.ts` (tile filter, no new import)
-
-`geometry.ts` already imports `grid.ts`, so `grid.ts` must not import `geometry.ts` back. Pass a predicate instead:
-
-```ts
-export type CellFilter = (lat: number, lon: number, cellSizeKm: number) => boolean;
-export function planBaseTiles(lat, lon, radiusM, zoom, keep?: CellFilter): TilePlan;
-export function densityReplan(..., keep?: CellFilter): TilePlan | null;
-```
-
-- `clipAndOrderCells(cells, centerLat, centerLon, radiusM, cellSizeKm, keep?)`: after the circle clip, keep a cell only when `keep(cell.lat, cell.lon, cellSizeKm)`.
-- `planBaseTiles` and `densityReplan` forward `keep`.
-- No `keep` passed -> byte-for-byte today's behaviour (single scans, map preview: `grid-overlay.tsx:25` unchanged).
-
-### 3.3 `app/src/main/scraper/grid-scan.ts` (scan honours the polygon)
-
-- `GridScanOptions` gains `area?: Area`.
-- Build the filter once:
-  `const keep = area ? (lat, lon, size) => distanceToAreaKm(area, lat, lon) <= (size * Math.SQRT2) / 2 : undefined;`
-  (a tile is kept when its footprint can touch the chunk polygon).
-- Pass `keep` to `planBaseTiles` (line 182) and `densityReplan` (line 354).
-- Result filter (line 238): keep `filterAndSortWithinRadius` for ordering, then drop entries outside the polygon:
-  `o.area ? pointInArea(o.area, e.latitude, e.longitude)`.
-  Invariant that makes this safe: hexagon subset of circle(R) -> no legitimate entry is lost by the radius test.
-
-### 3.4 `app/src/main/campaign-planner.ts`
-
-- `coverWithCircles` -> `coverWithHexagons`.
-- `radiusForTargetTiles` -> `hexRadiusForTargetTiles(lat, zoom, targetTiles)`: binary search on the hexagon circumradius in `[MIN_CHUNK_RADIUS_M, MAX_CHUNK_RADIUS_M]` so that the tiles **inside one hexagon** stay `<= targetTiles` and uncapped (`isUncapped`, line 60). Tile count = `planBaseTiles(lat, 0, R, zoom, hexKeep).cells.length`.
-- Each chunk carries `area` = the hexagon ring as `{ type: "MultiPolygon", coordinates: [[ring]] }`.
-- `totalTiles` (line 111) uses `planBaseTiles(c.lat, c.lon, R, zoom, hexKeep)` -> the ETA in the form becomes the real one.
-- Single-chunk rule (line 99-108): keep it, with the hexagon's inscribed radius: use one chunk when `reach * 1.02 <= R * Math.sqrt(3) / 2` (0.866 R).
-- `ChunkPlan.radiusM` stays and means the hexagon circumradius, so the existing copy in the form ("18 chunks of 8.7 km") keeps working.
-
-### 3.5 Wiring: store, schema, service, IPC, types
-
-| File | Change |
-| --- | --- |
-| `app/src/main/store/jobs.ts:23-29` | `JobData.chunk_area?: unknown` (GeoJSON MultiPolygon) |
-| `app/src/main/schemas.ts:9-25` | `ScrapeStartSchema`: `chunk_area: z.unknown().optional()` (without it Zod strips the field) |
-| `app/src/main/schemas.ts:47-71` | `CampaignStartSchema`: each chunk gets `area: z.unknown().optional()` |
-| `app/src/main/campaign-service.ts:32-38` | `CampaignChunk.area?: ReturnType<typeof areaToGeoJson>` |
-| `app/src/main/campaign-service.ts:207-232` | pass `chunk_area: chunk.area` in the job request |
-| `app/src/main/campaign-service.ts:299-306` | `details()` returns `area` per chunk |
-| `app/src/main/scraper/engine.ts:358-364, 574-580` | read `data.chunk_area`, `parseArea` it (log and ignore on parse error), pass as `area` to `GridScanner` |
-| `app/src/preload/api-types.ts:335-401` | `CampaignChunk.area?: GeoJsonOutline` |
-
-Validation stays as is (`campaign-service.ts:164-182`): `radius_m` is still between 100 m and 50 km.
-
-### 3.6 Renderer
-
-`app/src/renderer/views/campaigns-view.tsx`:
-
-- `MapChunk` (line 81) gains `area?: object`.
-- Chunk drawing (lines 114-125): `<GeoJSON data={c.area}>` when `area` is present, `<Circle>` otherwise (old campaigns, grouped jobs).
-- Labels stay on the chunk centre marker.
-- Nothing else changes: the outline overlay (line 106) is already a `<GeoJSON>`.
-
-### 3.7 Stage 1 tests
-
-- `geometry.test.ts`: two neighbouring hexagons share one edge (two common vertices) and their interiors do not overlap; a hexagon has area `2.5983 R^2`; a point 0.99 R from the centre at 30 degrees is inside, a point at 1.01 R is outside; `coverWithHexagons` covers a rectangle with no gap at the lattice seams.
-- `campaign-planner.test.ts`: chunk count for a rectangle is `>=` the circle count for the same tile budget; every chunk polygon's vertices are inside its circle; `totalTiles` equals the sum of tiles after clipping.
-- `cell-search.test.ts`: `planBaseTiles(..., keep)` with a keep that rejects a corner returns fewer cells and keeps centre-out order.
-- A `grid-scan` test: an entry inside the circle but outside the hexagon is dropped.
-
----
-
-## 4. Stage 2 - Trim tool
-
-Stage 1 clips a chunk to its hexagon, but a hexagon that touches the city still overhangs it: the corner cells of a rectangle, the sea inside Chicago's outline. Stage 2 removes the overhang.
-
-### 4.1 Dependency
-
-`npm install polygon-clipping` (MIT, pure JS, no native build). Needed for the boolean intersection `hexagon ∩ outline`; Sutherland-Hodgman is convex-only and produces wrong rings for real outlines. Runtime dependency of the main process only.
-
-### 4.2 `app/src/main/scraper/geometry.ts`
+`app/src/main/scraper/geometry.ts`:
 
 ```ts
 /** Boolean intersection, back into the existing Area shape (outer rings + holes). */
 export function intersectAreas(a: Area, b: Area): Area;
-/** Intersect, simplify to OUTLINE_TOLERANCE_KM and drop empty pieces. */
+/** Intersect, simplify to the plan tolerance and drop empty pieces. */
 export function clipArea(a: Area, by: Area, toleranceKm: number): Area;
 ```
 
-`clipArea` returns an empty `Area` (`polygons: []`) when there is nothing left, so the planner can drop the chunk.
+- `clipArea` simplifies the result at `OUTLINE_TOLERANCE_KM` (0.1 km, `campaign-service.ts:161`) and returns `{ polygons: [] }` when nothing is left, so the planner can drop the chunk.
+- Wrap the library call: on failure throw `Error("This outline could not be trimmed")`. An outline that self-intersects after simplification must refuse the plan, not produce a broken chunk.
 
-### 4.3 Planner and service
+If adding a dependency is rejected, the alternative is Sutherland-Hodgman with the **hexagon** as the convex clipper (6 half-planes from `hexRing`, the outline as subject, once per ring). Point-in-polygon with even-odd stays correct; the drawn polygon may show a hairline bridge where the outline enters the cell twice and cannot be split into separate pieces. Use it only as a fallback.
 
-- `PlanOptions.clipToArea?: boolean` (`campaign-planner.ts:26-32`).
-- In `planChunks`: when `clipToArea`, chunk polygon = `clipArea(hexagon, area, 0.1)`; skip the chunk when the result is empty; `totalTiles` is counted on the clipped polygon.
-- `AreaCampaignStartSchema` (`schemas.ts:74-91`): `clipToArea: z.boolean().optional()`.
-- `CampaignService.planFor` (`campaign-service.ts:251-255`) forwards the flag; `createFromArea` (line 264) passes it through so the started campaign matches the preview.
-- `app/src/main/ipc.ts` `campaign:plan` (line 393) and `campaign:createFromArea` (`ipc.ts:397`) forward it; `api-types.ts:552-558` adds the field.
+### 2.3 Tile rule once a chunk is trimmed
 
-### 4.4 The button and the confirm dialog
+Keep `insideAreaTileFilter(chunkPolygon)` - one rule for hexagons and clipped polygons alike.
 
-In the plan card of `campaigns-view.tsx` (around line 600, under "18 chunks of 8.7 km"):
+Known limit of the centre rule, measured: the raster leaves a thin strip at the **outer** boundary of the searched shape outside every tile's viewport, because the nearest tile centre for a point just inside the edge can sit outside the polygon. Circles of 0.6-4 km: 0.00-1.16 % of the area (worst on 4-tile grids, 0 % from roughly 15 tiles across). For a hexagon that strip is covered by the neighbour chunk. For the **city limit** there is no neighbour, so a business sitting on the limit can be missed.
 
-1. Button **"Trim to city limit"**, enabled when an outline exists and the plan is not trimmed yet.
-2. On click, call `planCampaign(area, { strategy, targetTiles, clipToArea: true })` (no job is created) and open the existing `ui/dialog`:
+Rule for trimmed chunks (bounded, and never outside the city):
 
-   ```
-   Trim to the city limit?
+```
+keep(tile) = inside(chunkPolygon)
+          || (inside(outline) && distanceToAreaKm(chunkPolygon, tile.lat, tile.lon) <= tileHalfDiagonal)
+```
 
-   Only the area inside Delfinopolis, Minas Gerais will be searched.
-   Chunks   18 -> 14
-   Tiles    7169 -> 5900
-   Time     4.0 h -> 3.3 h
+A tile may hang over the hexagon seam, but only while its centre is still inside the outline. Measured cost: one border ring, 4-8 % more tiles on a trimmed plan; measured saving of the old loose rule elsewhere: 25 % (see §1).
 
-   [ Cancel ]  [ Trim and use ]
-   ```
+One helper, used by both the planner count and the scanner:
 
-3. **Trim and use** replaces the plan state with the trimmed one, redraws the map (clipped hexagons, some chunks gone) and sets `clipToArea = true`, which is what "Start campaign" then sends.
-4. **Undo trim** restores the untrimmed plan (same call with `clipToArea: false`).
+```ts
+export function insideAreaTileFilter(area: Area, clip?: Area): CellFilter;
+```
 
-Nothing is trimmed silently: the numbers are on screen before the user accepts, and they are the real numbers because the planner counts the clipped polygon.
+### 2.4 Chunks that vanish
 
-### 4.5 Stage 2 tests
+- `clipArea` empty → the chunk is dropped from the plan.
+- every chunk empty (outline disjoint from the lattice, or smaller than one cell) → `chunks: []` and a warning, the same path as `tooMany`.
+- numbering stays dense: the labels are re-issued as `Chunk 1..N` after dropping.
+- `ChunkPlan.chunkCount` and `radiusM` unchanged in meaning (circumradius of the lattice cell).
 
-- `geometry.test.ts`: `clipArea(square, halfSquare)` has half the area; a hexagon fully inside the outline is returned unchanged; a hexagon fully outside returns empty; a hole in the outline stays a hole.
-- `campaign-planner.test.ts`: with `clipToArea`, no chunk polygon vertex lies outside the outline, chunk count drops or stays equal, `totalTiles` drops.
-- `campaign-service.test.ts`: `createFromArea({ clipToArea: true })` passes `chunk_area` to every job and stores the outline.
+### 2.5 Performance
+
+- Clip against the outline **after** `simplifyArea` (already done in `campaign-service.ts:262`), never the raw upload.
+- `parseArea` already rejects outlines over 400 000 vertices (`geometry.ts:24`).
+- Skip the boolean when the hexagon does not touch the outline: `distanceToAreaKm(outline, lat, lon) > radiusKm` - the lattice loop in `coverWithHexagons` already computes this distance for its own filter, so it is reuse, not new work.
+- `PLAN_LIMIT` (5000 chunks) bounds the loop; clipping 5000 hexagons against a 10 000-vertex outline is the worst realistic case and runs offline in the plan call.
+
+### 2.6 Wiring
+
+| File | Change |
+| --- | --- |
+| `campaign-planner.ts:38-44` | `PlanOptions.clipToArea?: boolean` |
+| `campaign-planner.ts:162-166` | `hex: single ? area : clipToArea ? clipArea(hexArea(lat, lon, R), area, tol) : hexArea(lat, lon, R)`; skip when the clip is empty |
+| `campaign-planner.ts:167-170` | `totalTiles` already counts `s.hex`, so it counts the clipped polygon with no change |
+| `campaign-planner.ts:72-74` | `hexFilter` becomes `insideAreaTileFilter(polygon, clipToArea ? area : undefined)` (§2.3) |
+| `schemas.ts:84-99` | `AreaCampaignStartSchema.clipToArea: z.boolean().optional()` |
+| `campaign-service.ts:261-265` | `planFor` already forwards `...opts`; nothing to add |
+| `campaign-service.ts:279-282` | `createFromArea` passes `clipToArea: req.clipToArea` |
+| `ipc.ts:393-396` | `campaign:plan` takes `clipToArea` in its opts object |
+| `api-types.ts:405-416` | `AreaCampaignRequest.clipToArea?: boolean` |
+| `api-types.ts:556-560` | `planCampaign(area, opts?: { strategy?; targetTiles?; clipToArea? })` |
+
+No store, schema or preload change for the polygon itself: `chunk_area` already accepts any MultiPolygon (`store/jobs.ts:60`, `schemas.ts:42`), and the scan already uses it for tiles and results.
+
+### 2.7 The button and the confirm dialog
+
+In `campaigns-view.tsx`:
+
+- Planning is one effect keyed on `[area, strategy, targetTiles]` (`:218-235`) calling `api.planCampaign(area, { strategy, targetTiles })` (`:223`). Add a `clipToArea` state, pass it in those options and add it to the deps: preview and start then cannot disagree.
+- Plan card (`:617-639`, under "18 chunks of 8.7 km"): a **Trim to city limit** button, enabled when an outline exists and `clipToArea` is false. It only plans with `clipToArea: true` (no job is created) into a temporary value, then opens the existing `ui/dialog`:
+
+  ```
+  Trim to the city limit?
+
+  Only the area inside Delfinopolis, Minas Gerais will be searched.
+  Chunks   18 -> 14
+  Tiles    7169 -> 5900
+  Time     4.0 h -> 3.3 h
+
+  [ Cancel ]  [ Trim and use ]
+  ```
+
+- **Trim and use** sets `clipToArea = true` (the effect re-plans, the map redraws clipped chunks, some disappear) and the **Start campaign** button (`:641`) sends the flag in `createFromArea`.
+- **Undo trim** sets `clipToArea = false` and the untrimmed plan comes back.
+- A lone chunk needs no button: it already owns the outline (§0).
+
+### 2.8 Tests
+
+- `geometry.test.ts`: `clipArea(square, half)` has half the area; a hexagon fully inside the outline comes back unchanged; a hexagon with no overlap returns empty; a hole in the outline stays a hole; an outline that enters one cell twice returns two polygons; an unreadable outline throws.
+- `campaign-planner.test.ts`: with `clipToArea` every vertex of every chunk polygon is inside the outline; chunk count and `totalTiles` never increase; chunks with no overlap are gone and the labels stay dense; a one-chunk area is unchanged by the flag.
+- `grid-scan.test.ts`: no tile is searched whose centre lies outside the outline; a tile whose centre is inside the outline but outside the hexagon is kept only under the §2.3 rule; a clipped sliver thinner than a tile still searches the tile over its centre (`grid.ts:184-203`).
+- `campaign-service.test.ts`: `createFromArea({ clipToArea: true })` puts the clipped polygon on every job and still stores the outline once on the campaign; `planArea(..., { clipToArea: true })` reports the smaller tile count.
+- `campaigns-view`: no renderer test exists for this view today; the plan numbers are the ones the planner returned, so they are covered by the planner tests.
+
+### 2.9 Risks
+
+- **Self-intersecting outline**: `clipArea` throws, the plan is refused, nothing starts. Without the guard the plan would carry broken polygons.
+- **Boundary strip**: without the §2.3 rule, 0-1.16 % of the area can sit outside every tile viewport. With it, the strip is covered and no tile outside the city is searched.
+- **Edge tiles shared by two chunks**: the §2.3 overhang means a border tile can be searched by both chunks that share that seam. Bounded to one ring, and `mergedLeads` (`campaign-service.ts:334`) already deduplicates across chunks.
+- **Rollback**: revert the commit. `clipToArea` is optional and false by default; existing jobs keep the polygon they were created with; no migration.
+
+### 2.10 Out of scope
+
+- Manual erase polygons (river, lake, airport): `clipArea` supports them later; the Trim tool only needs the city outline.
+- Hand-started single scans stay circular (`grid-overlay.tsx`, `search-job.ts`).
+- The MCP `start_campaign` description (`mcp/tools.ts`) stays accurate because `chunk_area` is optional and unchanged in shape.
 
 ---
 
-## 5. Verification
-
-Commands (run by you):
+## 3. Verification
 
 ```powershell
 cd app
@@ -207,27 +182,12 @@ npx vitest run geometry campaign-planner cell-search campaign-service
 npm run typecheck
 ```
 
-Manual, on the Delfinopolis case from the screenshot:
+Manual, on a city outline that overhangs its hexagons:
 
-1. Stage 1: plan the city. Hexagons must tile the outline with shared edges and no gap, chunk count and tile count lower than the circle plan, and no chunk without a polygon.
-2. Start the campaign and open a chunk: the tile log must contain no tile whose centre lies outside its hexagon.
-3. Stage 2: press **Trim to city limit**, confirm the numbers, start. The tile log must contain no tile whose centre lies outside the outline.
-4. Regression: a pre-existing campaign (no `chunk_area`) and a normal single scan must produce the same tiles as before.
+1. Plan the city untrimmed: note chunks, tiles, time.
+2. Press **Trim to city limit**: the dialog numbers equal a fresh plan with `clipToArea: true`; the map shows clipped chunks, none outside the outline.
+3. Start and open a chunk: no tile in the tile log has its centre outside the outline; no lead lies outside the outline.
+4. **Undo trim** restores the untrimmed plan; a lone-chunk area shows no Trim button.
+5. Regression: a pre-existing campaign (no `chunk_area`) and a hand-started scan produce the same tiles as before.
 
----
 
-## 6. Risks and rollback
-
-- **Hexagon corners vs Google viewport**: a search is a viewport, not a polygon. A business just outside a hexagon can appear in the JSON of a tile that touches the border; it is dropped by the polygon filter, exactly as the radius filter drops it today.
-- **Edge tiles are still shared by two chunks** (the footprint margin `halfDiagKm` keeps a tile that straddles the shared edge). That is bounded to border tiles, not the 21% area overlap of circles, and `mergedLeads` (campaign-service.ts:323) already deduplicates across chunks.
-- **Lattice seam bugs**: covered by the tiling test in 3.7; wrong hexagon orientation (30 degrees off) shows up immediately as gaps or double-covered points.
-- **`polygon-clipping` on a self-intersecting outline**: wrap `clipArea` and surface "This outline could not be clipped" instead of failing the plan call.
-- **Rollback**: revert the stage commit. No DB migration, no schema change on existing rows; jobs without `chunk_area` and campaigns without a trimmed outline keep today's behaviour.
-
----
-
-## 7. Out of scope
-
-- Single scans started by hand stay circular (map preview `grid-overlay.tsx`, `search-job.ts:58`).
-- Manual erase polygons (river, lake): the same `clipArea` function supports them later; the Trim tool only needs the city outline.
-- The MCP description of `start_campaign` (`app/src/main/mcp/tools.ts:557`) still describes circles; it stays accurate because `chunk.area` is optional.
