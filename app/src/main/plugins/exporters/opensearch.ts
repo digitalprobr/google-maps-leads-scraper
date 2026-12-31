@@ -3,10 +3,12 @@
  * keyed by the lead's Google Place ID so re-running an export updates the
  * document instead of adding a second copy of the business.
  *
- * Setup: give it the cluster endpoint. A cluster with the Security plugin (self-
- * hosted, or AWS OpenSearch Service with a master user) takes a username and
- * password, or an API key pasted as the Authorization header; a domain whose
- * access policy allows unsigned requests from your IP needs neither.
+ * Setup: paste the service URI the cluster's console hands out. If it carries a
+ * user and password, the app turns them into a Basic auth header; a bare address
+ * goes out unauthenticated, which is what a domain whose access policy already
+ * allows this machine expects; an API key goes in its own field instead. The URI
+ * is a secret field — it holds the password, so it is sealed with the OS keychain
+ * and kept out of transfer files.
  *
  * Leads go out as the same compact shape the other remote exporters send, with
  * `location: {lat, lon}` added as one field so distance queries and the
@@ -20,16 +22,41 @@ import { ExportHttpError, requestJson } from "./http";
 const BULK_DOCS = 500;
 
 /** Cluster root with no trailing slash; a bare host gets https. */
-export function clusterBase(input: string): string {
+export interface ClusterTarget {
+  base: string;
+  username: string;
+  password: string;
+}
+
+/**
+ * Hosted clusters hand out one string that already carries the credentials —
+ * `https://elastic:pw@search-leads.us-east-1.es.amazonaws.com:9200`. They come
+ * out of the URI here and go into the Authorization header, so the request
+ * itself never travels with userinfo in its URL, where a redirect or an error
+ * log could repeat it. Passwords arrive percent-encoded, which is undone.
+ */
+export function parseServiceUri(input: string): ClusterTarget {
   const raw = input.trim();
   let u: URL;
   try {
     u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
   } catch {
-    throw new Error("Cluster URL is not a valid address.");
+    throw new Error("Service URI is not a valid address.");
   }
-  if (!u.hostname) throw new Error("Cluster URL is not a valid address.");
-  return `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
+  if (!u.hostname) throw new Error("Service URI is not a valid address.");
+  const decode = (v: string) => {
+    try {
+      return decodeURIComponent(v);
+    } catch {
+      return v;
+    }
+  };
+  const target: ClusterTarget = {
+    base: `${u.origin}${u.pathname.replace(/\/+$/, "")}`,
+    username: decode(u.username),
+    password: decode(u.password),
+  };
+  return target;
 }
 
 export function indexProblem(name: string): string | null {
@@ -44,12 +71,11 @@ export function indexProblem(name: string): string | null {
   return null;
 }
 
-function authHeaders(c: ExporterConfig): Record<string, string> {
+function authHeaders(c: ExporterConfig, t: ClusterTarget): Record<string, string> {
   const header = String(c.authHeader ?? "").trim();
   if (header) return { Authorization: header };
-  const user = String(c.username ?? "").trim();
-  if (!user) return {};
-  const basic = Buffer.from(`${user}:${String(c.password ?? "")}`).toString("base64");
+  if (!t.username) return {};
+  const basic = Buffer.from(`${t.username}:${t.password}`).toString("base64");
   return { Authorization: `Basic ${basic}` };
 }
 
@@ -137,11 +163,11 @@ export const opensearchExporter: ExporterPlugin = {
   configFields: [
     {
       key: "url",
-      label: "Cluster URL",
-      type: "url",
+      label: "Service URI",
+      type: "secret",
       required: true,
-      placeholder: "https://search-leads.us-east-1.es.amazonaws.com",
-      help: "The domain or host of the cluster. Leave the credentials blank when its access policy allows requests from this machine.",
+      placeholder: "https://elastic:•••@search-leads.us-east-1.es.amazonaws.com:443",
+      help: "Paste it as the console gives it, credentials and all — the password inside is what the export authenticates with. A bare address works too, for a cluster that already allows this machine.",
     },
     {
       key: "index",
@@ -151,35 +177,30 @@ export const opensearchExporter: ExporterPlugin = {
       placeholder: "leads",
       help: "Lowercase. Created when it does not exist yet, with location mapped as a geo_point.",
     },
-    { key: "username", label: "Username", type: "text", placeholder: "admin" },
-    { key: "password", label: "Password", type: "secret" },
     {
       key: "authHeader",
       label: "Authorization header",
       type: "secret",
       placeholder: "ApiKey …",
-      help: "Instead of a username and password: an API key or bearer token, sent as-is.",
+      help: "Only when the cluster takes an API key or bearer token instead of a user and password.",
     },
   ],
   status: () => ({ available: true }),
   validate(c) {
-    const url = String(c.url ?? "").trim();
-    if (!url) return "A cluster URL is required.";
+    const uri = String(c.url ?? "").trim();
+    if (!uri) return "The cluster service URI is required.";
     try {
-      clusterBase(url);
+      parseServiceUri(uri);
     } catch (err) {
       return err instanceof Error ? err.message : String(err);
     }
-    const index = indexProblem(String(c.index ?? "leads").trim());
-    if (index) return index;
-    if (String(c.password ?? "") && !String(c.username ?? "").trim())
-      return "A password needs a username.";
-    return null;
+    return indexProblem(String(c.index ?? "leads").trim());
   },
   async export(source, ctx) {
-    const base = clusterBase(String(ctx.config.url));
+    const target = parseServiceUri(String(ctx.config.url));
+    const { base } = target;
     const index = String(ctx.config.index ?? "leads").trim() || "leads";
-    const headers = authHeaders(ctx.config);
+    const headers = authHeaders(ctx.config, target);
     await ensureIndex(base, index, headers, ctx);
 
     const run: ExportRun = {
