@@ -206,6 +206,7 @@ describe("registry", () => {
         "json",
         "ndjson",
         "node",
+        "opensearch",
         "patchright-chrome",
         "webhook",
       ].sort()

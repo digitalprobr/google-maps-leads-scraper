@@ -136,7 +136,7 @@ export function createMcpServer(b: McpBackend): McpServer {
       instructions:
         "Lead lists scraped from Google Maps by the user's desktop app. Use list_jobs to see scans, " +
         "query_leads to filter leads (has_email, min_rating, category, text), export_leads to send them " +
-        "to CSV/JSON/Google Sheets/HubSpot/webhook. start_scan runs a new scan when the app is open; scans " +
+        "to CSV/JSON/Google Sheets/HubSpot/webhook/OpenSearch. start_scan runs a new scan when the app is open; scans " +
         "take minutes — poll get_job for progress instead of waiting. For a large area (a city or province) " +
         "use a campaign: start_campaign splits it into chunks that run as separate scans, one after " +
         "another, and get_campaign shows all of them together.",
@@ -283,12 +283,12 @@ export function createMcpServer(b: McpBackend): McpServer {
     {
       title: "Export leads",
       description:
-        "Export every lead of a scan. File exporters (csv, json, ndjson) write a file; remote exporters (google-sheets, hubspot, webhook) use the configuration saved in the app's Settings → Plugins.",
+        "Export every lead of a scan. File exporters (csv, json, ndjson) write a file; remote exporters (google-sheets, hubspot, webhook, opensearch) use the configuration saved in the app's Settings → Plugins.",
       inputSchema: {
         job_id: z.string(),
         exporter: z
           .string()
-          .describe("Exporter id: csv, json, ndjson, google-sheets, hubspot, webhook"),
+          .describe("Exporter id: csv, json, ndjson, google-sheets, hubspot, webhook, opensearch"),
         file_path: z
           .string()
           .optional()

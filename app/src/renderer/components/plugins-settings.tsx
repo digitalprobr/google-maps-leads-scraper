@@ -603,8 +603,8 @@ function ExportersCard({
       <CardHeader className="pb-3">
         <CardTitle className="text-sm">Exporters</CardTitle>
         <CardDescription className="text-xs">
-          Send leads to files, Google Sheets, HubSpot or any webhook. Tokens and keys are encrypted
-          with your system keychain and never shown again after saving.
+          Send leads to files, Google Sheets, HubSpot, OpenSearch or any webhook. Tokens and keys
+          are encrypted with your system keychain and never shown again after saving.
         </CardDescription>
       </CardHeader>
       <CardContent className="divide-y divide-[var(--color-rule)]">

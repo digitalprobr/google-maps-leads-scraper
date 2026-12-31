@@ -29,7 +29,7 @@ can A/B test and measure, instead of betting the app on one "undetectable" tool.
 | `registry.ts` | Lookup with **fallback + reason**: an unknown, unavailable or wrong-role plugin falls back to the default and the job log says why. A stale setting can't stop a job. |
 | `http-clients.ts` | `node` (fetch) and `impit`. |
 | `browser-engines.ts` | `patchright-chrome` (default) and `camoufox` (installable: download, progress, remove). |
-| `exporters/` | `csv`, `json`, `ndjson`, `webhook` (HMAC-SHA256 `X-Leads-Signature`), `hubspot` (companies by domain + contacts by email + associations), `google-sheets` (service-account JWT signed with node:crypto, no Google SDK). |
+| `exporters/` | `csv`, `json`, `ndjson`, `webhook` (HMAC-SHA256 `X-Leads-Signature`), `hubspot` (companies by domain + contacts by email + associations), `google-sheets` (service-account JWT signed with node:crypto, no Google SDK), `opensearch` (`_bulk` documents keyed by place id; a missing index is created with `location` as a geo_point). |
 | `settings.ts` | `~/.gmaps-scraper/plugins.json` (mode 0600). Exporter secrets sealed with the OS keychain (`safeStorage`), **opened only when an export runs**, so the keychain is never touched at startup. The renderer only ever sees `••••••••`. |
 | `optional-module.ts` | Plugin download folder (`~/.gmaps-scraper/plugins`) and an ESM loader that works from the packaged app. |
 | `export-runner.ts` | Streams a job's leads from SQLite in pages to any exporter. |

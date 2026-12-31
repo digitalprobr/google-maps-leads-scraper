@@ -56,7 +56,7 @@ Every swappable piece is a plugin with its licence and platforms declared, and S
 |------|---------|
 | **HTTP client** | Node fetch (default) · **impit** (Chrome TLS impersonation, bundled) |
 | **Browser engine** | **Chrome via Patchright** (default) · Camoufox (Firefox, one-click download inside the app with a progress bar) |
-| **Exporter** | CSV · JSON · NDJSON · GeoJSON (RFC 7946, WGS 84) · Webhook (HMAC-signed) · HubSpot · Google Sheets. Any of them can run automatically when a job completes |
+| **Exporter** | CSV · JSON · NDJSON · GeoJSON (RFC 7946, WGS 84) · Webhook (HMAC-signed) · HubSpot · Google Sheets · OpenSearch. Any of them can run automatically when a job completes |
 | **AI agents (MCP)** | The app serves MCP on `127.0.0.1` with a token: agents can find and filter leads, export them, and start, pause or stop scans. Claude Desktop can use a read-and-export stdio server |
 
 Connect Claude Code to the running app (Settings → Plugins → AI agents copies this with your token):
