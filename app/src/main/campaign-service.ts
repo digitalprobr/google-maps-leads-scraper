@@ -35,6 +35,12 @@ export interface CampaignChunk {
   lat: number;
   lon: number;
   radius_m: number;
+  /**
+   * The polygon this chunk owns (a hexagon). Sent to the job as `chunk_area`,
+   * so the scan keeps only the tiles and the places inside it. Absent for jobs
+   * created before hexagon chunks: those search the whole circle.
+   */
+  area?: ReturnType<typeof areaToGeoJson>;
 }
 
 export interface CampaignRequest {
@@ -132,6 +138,8 @@ export interface CampaignDetails {
     lon: number;
     radius_m: number;
     status: string;
+    /** The chunk's polygon (hexagon, or the outline on a single chunk); null on older jobs. */
+    area: ReturnType<typeof areaToGeoJson> | null;
   }>;
   coverage: CampaignCoverage | null;
 }
@@ -228,6 +236,8 @@ export class CampaignService {
           campaign_name: name,
           campaign_chunk: chunk.label,
           campaign_index: index,
+          // The chunk's own hexagon: the scan clips its tiles and its places to it.
+          ...(chunk.area ? { chunk_area: chunk.area } : {}),
         }
       )
     );
@@ -303,6 +313,7 @@ export class CampaignService {
         lon: Number(j.data.lon),
         radius_m: j.data.radius ?? 0,
         status: j.status,
+        area: j.data.chunk_area ?? null,
       })),
       coverage: this.coverage(campaignId),
     };

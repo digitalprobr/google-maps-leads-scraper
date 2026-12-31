@@ -27,8 +27,10 @@ import {
   densityReplan,
   planBaseTiles,
   subdivideCell,
+  type CellFilter,
   type TilePlan,
 } from "./grid";
+import { insideAreaTileFilter, pointInArea, type Area } from "./geometry";
 import { randomDelay } from "./proxy";
 import { MAX_RESULTS_PER_SEARCH } from "./search-job";
 import type { TileLog } from "./tile-log";
@@ -88,6 +90,14 @@ export interface GridScanOptions {
   lon: number;
   radiusM: number;
   userZoom: number;
+  /**
+   * The polygon this chunk owns (a hexagon, or the city outline clipped to it).
+   * Tiles outside it are never planned and results outside it are dropped, so a
+   * chunk only searches its own area instead of the whole circle. Absent for
+   * hand-started single scans and for jobs created before hexagon chunks: those
+   * keep searching the circle.
+   */
+  area?: Area;
   hl: string;
   transport: SearchTransport;
   store: ScanStore;
@@ -121,8 +131,13 @@ export class GridScanner {
   private plan!: TilePlan;
   private zoomBump = 0;
   private tiles: TileRow[] = [];
+  /** Tile filter for the chunk polygon; undefined means "the whole circle". */
+  private readonly keepTiles?: CellFilter;
 
-  constructor(private readonly o: GridScanOptions) {}
+  constructor(private readonly o: GridScanOptions) {
+    const area = o.area;
+    if (area) this.keepTiles = insideAreaTileFilter(area);
+  }
 
   private stopped(): boolean {
     return (
@@ -179,7 +194,13 @@ export class GridScanner {
       };
       return;
     }
-    this.plan = planBaseTiles(this.o.lat, this.o.lon, this.o.radiusM, this.o.userZoom);
+    this.plan = planBaseTiles(
+      this.o.lat,
+      this.o.lon,
+      this.o.radiusM,
+      this.o.userZoom,
+      this.keepTiles
+    );
     this.persistPlan("base");
   }
 
@@ -236,6 +257,10 @@ export class GridScanner {
 
     const fresh: Entry[] = [];
     for (const e of filterAndSortWithinRadius(res.entries, o.lat, o.lon, o.radiusM)) {
+      // The circle is the cheap first pass; the chunk polygon is the real limit,
+      // so a place that Google returned across the border belongs to the
+      // neighbour chunk, not to this one.
+      if (o.area && !pointInArea(o.area, e.latitude, e.longitude)) continue;
       if (o.addPlace(e)) fresh.push(e);
     }
     this.newPlaces += fresh.length;
@@ -358,7 +383,8 @@ export class GridScanner {
           o.radiusM,
           o.userZoom,
           this.zoomBump,
-          probeSaturated
+          probeSaturated,
+          this.keepTiles
         );
         if (finer) {
           this.zoomBump++;

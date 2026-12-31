@@ -51,6 +51,13 @@ export interface JobData {
   campaign_chunk?: string;
   /** Position of the chunk in the campaign; sets the order they run in. */
   campaign_index?: number;
+  /**
+   * The polygon this chunk owns (GeoJSON MultiPolygon, a hexagon, or the area
+   * outline itself on a single-chunk campaign). The scan keeps only the tiles
+   * and the places inside it. Absent on jobs created before chunk polygons and
+   * on hand-started scans: those search the whole circle.
+   */
+  chunk_area?: { type: "MultiPolygon"; coordinates: number[][][][] };
 }
 
 export interface JobRecord {

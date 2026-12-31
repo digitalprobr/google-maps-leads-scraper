@@ -337,6 +337,8 @@ export interface CampaignChunk {
   lat: number;
   lon: number;
   radius_m: number;
+  /** The hexagon this chunk owns; absent on campaigns planned before hexagon chunks. */
+  area?: GeoJsonOutline;
 }
 
 export interface CampaignRequest {
@@ -433,6 +435,8 @@ export interface CampaignDetailsInfo {
     lon: number;
     radius_m: number;
     status: string;
+    /** The chunk's polygon (hexagon); null on jobs created before hexagon chunks. */
+    area: GeoJsonOutline | null;
   }>;
   coverage: CampaignCoverageInfo | null;
 }

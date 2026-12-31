@@ -1,14 +1,26 @@
 /**
- * Split a large area into circular chunks, each small enough for one scan.
+ * Split a large area into hexagonal chunks, each small enough for one scan.
  *
- * A scan searches one circle, so an area is covered by a lattice of circles
- * (see coverWithCircles). The circle size is chosen from the number of tile
- * searches it will make: the planner uses the same tile planner as the scan
- * itself, so the estimate matches what will run. No AI, no network.
+ * Every chunk of a multi-chunk campaign owns one hexagon of a hex lattice (see
+ * coverWithHexagons): the hexagons tile the plane, so neighbouring chunks share
+ * an edge and never search the same ground. An area small enough for a single
+ * chunk owns its own outline instead: with no neighbour there is no edge to
+ * share, and the tiles then trace the outline the user drew. The chunk size is
+ * chosen from the number of tile searches it will make: the planner uses the
+ * same tile planner as the scan itself, so the estimate matches what will run.
+ * No AI, no network.
  */
 import type { CampaignChunk } from "./campaign-service";
-import { areaBounds, areaSizeKm2, coverWithCircles, type Area } from "./scraper/geometry";
-import { cellSizeKmForZoom, distanceKm, planBaseTiles } from "./scraper/grid";
+import {
+  areaBounds,
+  areaSizeKm2,
+  areaToGeoJson,
+  coverWithHexagons,
+  hexRing,
+  insideAreaTileFilter,
+  type Area,
+} from "./scraper/geometry";
+import { cellSizeKmForZoom, distanceKm, planBaseTiles, type CellFilter } from "./scraper/grid";
 import { isStrategy, STRATEGIES, type Strategy } from "./scraper/strategy";
 
 export const DEFAULT_TARGET_TILES = 400;
@@ -48,8 +60,33 @@ export interface ChunkPlan {
   warnings: string[];
 }
 
-function tileCount(lat: number, zoom: number, radiusM: number): number {
-  return planBaseTiles(lat, 0, radiusM, zoom).cells.length;
+/** Inscribed radius of a hexagon, as a fraction of its circumradius. */
+const HEXAGON_APOTHEM = Math.sqrt(3) / 2;
+
+/** One hexagon as an Area, so the tile planner can test tiles against it. */
+function hexArea(lat: number, lon: number, radiusKm: number): Area {
+  return { polygons: [[hexRing(lat, lon, radiusKm)]] };
+}
+
+/** Keeps a tile when its centre lies inside the hexagon: the chunk's tile raster. */
+function hexFilter(hex: Area): CellFilter {
+  return insideAreaTileFilter(hex);
+}
+
+/**
+ * Tiles a chunk of `radiusM` around (lat, lon) would search. The tile grid has
+ * to be built at the same longitude as the polygon it is tested against: with a
+ * grid at longitude 0 every tile falls thousands of kilometres from a real
+ * chunk's polygon and the count comes back 0.
+ */
+function tileCount(
+  lat: number,
+  lon: number,
+  zoom: number,
+  radiusM: number,
+  keep?: CellFilter
+): number {
+  return planBaseTiles(lat, lon, radiusM, zoom, keep).cells.length;
 }
 
 /**
@@ -57,17 +94,22 @@ function tileCount(lat: number, zoom: number, radiusM: number): number {
  * spreads the searches thin. A campaign chunk should stay below that cap so
  * every tile keeps its natural, overlapping size.
  */
-function isUncapped(lat: number, zoom: number, radiusM: number): boolean {
-  const plan = planBaseTiles(lat, 0, radiusM, zoom);
+function isUncapped(lat: number, zoom: number, radiusM: number, keep?: CellFilter): boolean {
+  const plan = planBaseTiles(lat, 0, radiusM, zoom, keep);
   return plan.cellSizeKm <= cellSizeKmForZoom(lat, plan.gridZoom) * 1.0001;
 }
 
 /**
- * The biggest radius (m) whose circle makes at most `targetTiles` tile searches
- * at this latitude, without hitting the scan's tile cap.
+ * The biggest hexagon circumradius (m) whose hexagon makes at most
+ * `targetTiles` tile searches at this latitude, without hitting the scan's tile
+ * cap. The hexagon is the shape the chunk searches, so this is the real cost of
+ * a chunk, not the cost of a circle that overlaps its neighbours.
  */
-export function radiusForTargetTiles(lat: number, zoom: number, targetTiles: number): number {
-  const fits = (r: number) => tileCount(lat, zoom, r) <= targetTiles && isUncapped(lat, zoom, r);
+export function hexRadiusForTargetTiles(lat: number, zoom: number, targetTiles: number): number {
+  const fits = (r: number) => {
+    const keep = hexFilter(hexArea(lat, 0, r / 1000));
+    return tileCount(lat, 0, zoom, r, keep) <= targetTiles && isUncapped(lat, zoom, r, keep);
+  };
   if (fits(MAX_CHUNK_RADIUS_M)) return MAX_CHUNK_RADIUS_M;
   if (!fits(MIN_CHUNK_RADIUS_M)) return MIN_CHUNK_RADIUS_M;
   let lo = MIN_CHUNK_RADIUS_M;
@@ -90,25 +132,42 @@ export function planChunks(area: Area, opts: PlanOptions = {}): ChunkPlan {
 
   const b = areaBounds(area);
   const midLat = (b.minLat + b.maxLat) / 2;
-  const radiusM = radiusForTargetTiles(midLat, zoom, target);
+  const radiusM = hexRadiusForTargetTiles(midLat, zoom, target);
   const areaKm2 = areaSizeKm2(area);
 
-  // A small area fits in one circle: use one, sized to the area, instead of
-  // several overlapping ones.
+  // A small area fits in one chunk: use one, sized to the area, instead of
+  // several that only touch at their edges. A hexagon of circumradius R holds a
+  // disc of radius R·√3/2, so that inscribed radius is what must cover `reach`.
   const midLon = (b.minLon + b.maxLon) / 2;
   let reach = 0;
   for (const poly of area.polygons)
     for (const [lon, lat] of poly[0]!)
       reach = Math.max(reach, distanceKm(midLat, midLon, lat, lon));
-  const single = reach * 1000 * 1.02 <= radiusM;
+  const oneHexagonM = Math.ceil((reach * 1000 * 1.02) / HEXAGON_APOTHEM);
+  const single = oneHexagonM <= radiusM;
   const chunkRadiusM = single
-    ? Math.min(radiusM, Math.max(MIN_CHUNK_RADIUS_M, Math.ceil(reach * 1020)))
+    ? Math.min(radiusM, Math.max(MIN_CHUNK_RADIUS_M, oneHexagonM))
     : radiusM;
 
-  const centres = single ? [{ lat: midLat, lon: midLon }] : coverWithCircles(area, radiusM / 1000);
+  const centres = single
+    ? [{ lat: midLat, lon: midLon }]
+    : coverWithHexagons(area, radiusM / 1000).map((c) => ({ lat: c.lat, lon: c.lon }));
   const tooMany = centres.length > maxChunks;
   const counted = centres.length > PLAN_LIMIT ? centres.slice(0, PLAN_LIMIT) : centres;
-  const totalTiles = counted.reduce((n, c) => n + tileCount(c.lat, zoom, chunkRadiusM), 0);
+  // Round the centre first: the polygon that is stored and the one the scan
+  // searches have to be the same. A lone chunk has no neighbour to share an
+  // edge with, so it owns the outline itself: its tiles then trace what the
+  // user drew (a circle gives a circle of tiles) instead of a bigger hexagon
+  // around it that spends searches on ground nobody asked for.
+  const shapes = counted.map((c) => {
+    const lat = Number(c.lat.toFixed(6));
+    const lon = Number(c.lon.toFixed(6));
+    return { lat, lon, hex: single ? area : hexArea(lat, lon, chunkRadiusM / 1000) };
+  });
+  const totalTiles = shapes.reduce(
+    (n, s) => n + tileCount(s.lat, s.lon, zoom, chunkRadiusM, hexFilter(s.hex)),
+    0
+  );
 
   const warnings: string[] = [];
   if (tooMany)
@@ -128,11 +187,14 @@ export function planChunks(area: Area, opts: PlanOptions = {}): ChunkPlan {
     chunkCount: centres.length,
     chunks: tooMany
       ? []
-      : centres.map((c, i) => ({
+      : shapes.map((s, i) => ({
           label: `Chunk ${i + 1}`,
-          lat: Number(c.lat.toFixed(6)),
-          lon: Number(c.lon.toFixed(6)),
+          lat: s.lat,
+          lon: s.lon,
           radius_m: chunkRadiusM,
+          // The polygon this chunk owns: the scan keeps only the tiles and the
+          // places inside it.
+          area: areaToGeoJson(s.hex),
         })),
     tooMany,
     totalTiles,

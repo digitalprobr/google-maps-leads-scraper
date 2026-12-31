@@ -301,8 +301,12 @@ describe("CampaignService.planArea and createFromArea", () => {
     expect(saved.data.chunk_count).toBe(made.plan.chunkCount);
     expect(saved.data.area_geojson).toBeTruthy();
     expect(svc.areaOf(made.campaignId)).not.toBeNull();
-    // The outline is not copied into every chunk job.
-    expect(JSON.stringify(made.jobs[0]!.data)).not.toContain("MultiPolygon");
+    // The outline is saved once, on the campaign. A chunk job carries only the
+    // polygon its own chunk owns, which is smaller than the outline.
+    const chunkArea = made.jobs[0]!.data.chunk_area!;
+    const chunkLons = chunkArea.coordinates[0]![0]!.map((p) => p[0]!);
+    expect(Math.min(...chunkLons)).toBeGreaterThan(46.6);
+    expect(Math.max(...chunkLons)).toBeLessThan(46.9);
   });
 
   it("refuses an area that needs too many chunks, and starts nothing", () => {

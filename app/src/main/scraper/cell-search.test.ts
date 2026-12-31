@@ -191,6 +191,22 @@ describe("planBaseTiles", () => {
     expect(plan.gridZoom).toBe(18);
     expect(plan.cellSizeKm).toBeCloseTo(cellSizeKmForZoom(25.2, 18));
   });
+
+  it("searches only the tiles the chunk polygon allows, still centre-out", async () => {
+    const { planBaseTiles } = await import("./grid");
+    const lat = 25.2,
+      lon = 55.27,
+      radius = 3000;
+    const circle = planBaseTiles(lat, lon, radius, 15);
+    // Reject everything north of the centre: the chunk polygon, not the circle,
+    // is what a chunk searches.
+    const clipped = planBaseTiles(lat, lon, radius, 15, (tileLat) => tileLat <= lat);
+    expect(clipped.cells.length).toBeLessThan(circle.cells.length);
+    expect(clipped.cells.length).toBeGreaterThan(0);
+    expect(clipped.cells.every((c) => c.lat <= lat)).toBe(true);
+    const d = clipped.cells.map((c) => distanceKm(lat, lon, c.lat, c.lon));
+    for (let i = 1; i < d.length; i++) expect(d[i]!).toBeGreaterThanOrEqual(d[i - 1]!);
+  });
 });
 
 describe("densityReplan", () => {

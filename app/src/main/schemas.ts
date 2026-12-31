@@ -38,11 +38,19 @@ export const ScrapeStartSchema = z.object({
   place_pages: z.boolean().default(false),
   reviews_after: z.string().optional(),
   reviews_before: z.string().optional(),
+  /** The chunk's own polygon (GeoJSON MultiPolygon). Validated by parseArea when the scan starts. */
+  chunk_area: z.unknown().optional(),
 });
 
 export type ScrapeStartInput = z.infer<typeof ScrapeStartSchema>;
 
 // ─── Campaigns ──────────────────────────────────────────────────────────────
+
+/** A chunk's own polygon (its hexagon), as the planner produces it. */
+const GeoJsonMultiPolygonSchema = z.object({
+  type: z.literal("MultiPolygon"),
+  coordinates: z.array(z.array(z.array(z.array(z.number())))),
+});
 
 export const CampaignStartSchema = z.object({
   name: z.string().trim().min(1, "Give the campaign a name").max(150),
@@ -63,6 +71,8 @@ export const CampaignStartSchema = z.object({
         lat: z.number(),
         lon: z.number(),
         radius_m: z.number(),
+        /** The chunk's own polygon (GeoJSON MultiPolygon), as planned. */
+        area: GeoJsonMultiPolygonSchema.optional(),
       })
     )
     .min(1, "A campaign needs at least one chunk")

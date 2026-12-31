@@ -23,6 +23,7 @@ import {
 } from "./cell-search";
 import { appendEntryToCsv, initCsvFile } from "./csv-writer";
 import type { Entry } from "./entry";
+import { parseArea, type Area } from "./geometry";
 import { BlockedError, GridScanner } from "./grid-scan";
 import { enrichWebsiteHttp } from "./http-enrich";
 import { IdentityPool } from "./identity";
@@ -362,6 +363,18 @@ export class ScraperEngine {
       const hl: string = data.lang || "en";
       const zoom: number = data.zoom || 15;
       const radius: number = data.radius || 10000;
+      // A campaign chunk carries its own polygon (its hexagon): tiles and places
+      // outside it belong to a neighbour chunk, so this scan does not search them.
+      let chunkArea: Area | undefined;
+      if (data.chunk_area) {
+        try {
+          chunkArea = parseArea(data.chunk_area);
+        } catch (err) {
+          log.warn(
+            `Job ${jobId}: ignoring an unreadable chunk area (${err instanceof Error ? err.message : String(err)}); searching the circle`
+          );
+        }
+      }
       const maxDepth: number = data.depth || 10;
       const enrich: boolean = data.email !== false;
       const fastMode: boolean = data.fast_mode || false;
@@ -578,6 +591,7 @@ export class ScraperEngine {
               lon,
               radiusM: radius,
               userZoom: zoom,
+              area: chunkArea,
               hl,
               transport,
               store,

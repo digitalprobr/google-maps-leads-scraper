@@ -31,6 +31,7 @@ import {
   type CampaignDetailsInfo,
   type CampaignPlanInfo,
   type CampaignSummary,
+  type GeoJsonOutline,
 } from "@/lib/wails";
 import { StatusBadge } from "@/views/jobs-view";
 
@@ -81,6 +82,8 @@ interface MapChunk {
   radius_m: number;
   status: string;
   label: string;
+  /** The polygon the chunk owns; absent on campaigns created before chunk polygons. */
+  area?: GeoJsonOutline | null;
 }
 
 function CampaignMap({
@@ -115,12 +118,25 @@ function CampaignMap({
         const { color, fill } = chunkColour(c.status, palette);
         return (
           <Fragment key={c.key}>
-            <Circle
-              key={c.key}
-              center={[c.lat, c.lon]}
-              radius={c.radius_m}
-              pathOptions={{ color, fillColor: color, fillOpacity: fill, weight: 1 }}
-            />
+            {c.area ? (
+              <GeoJSON
+                // react-leaflet never rebuilds a GeoJSON layer when `data`
+                // changes (it only re-applies the style), so the key has to carry
+                // the polygon: a new chunk size must replace the old hexagon, not
+                // stack a second one on top of it. The hexagon is fully defined by
+                // its centre and radius.
+                key={`${c.key}:${c.lat}:${c.lon}:${c.radius_m}`}
+                data={c.area}
+                style={{ color, fillColor: color, fillOpacity: fill, weight: 1 }}
+              />
+            ) : (
+              <Circle
+                key={c.key}
+                center={[c.lat, c.lon]}
+                radius={c.radius_m}
+                pathOptions={{ color, fillColor: color, fillOpacity: fill, weight: 1 }}
+              />
+            )}
             <Marker
               key={`${c.key}-label`}
               position={[c.lat, c.lon]}
@@ -335,6 +351,7 @@ export function CampaignsView() {
         radius_m: c.radius_m,
         status: c.status,
         label: c.label,
+        area: c.area,
       }));
       let bounds: [[number, number], [number, number]] | null = null;
       if (chunks.length > 0) {
@@ -355,6 +372,7 @@ export function CampaignsView() {
         radius_m: c.radius_m,
         status: "queued",
         label: c.label,
+        area: c.area,
       }));
       return { outline: plan.areaGeoJson, chunks, bounds: toBounds(plan.bounds) };
     }

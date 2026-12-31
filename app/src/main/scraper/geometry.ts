@@ -1,12 +1,12 @@
 /**
  * Area outlines for campaigns: parse GeoJSON, test whether a point is inside,
  * measure how far a point is from the outline, and cover the outline with
- * circles (the shape one scan can search).
+ * hexagons (the shape one chunk owns and searches).
  *
  * All maths is exact and offline: no network, no AI. Coordinates follow
  * GeoJSON: [longitude, latitude].
  */
-import { distanceKm, type BoundingBox } from "./grid";
+import { distanceKm, type BoundingBox, type CellFilter } from "./grid";
 
 const KM_PER_DEGREE_LAT = 111.32;
 
@@ -128,6 +128,26 @@ export function pointInArea(area: Area, lat: number, lon: number): boolean {
   return area.polygons.some((p) => inPolygon(p, lat, lon));
 }
 
+/**
+ * Tile filter for a chunk: a tile belongs to the chunk when its centre lies
+ * inside the chunk polygon.
+ *
+ * Square tiles cannot fill a hexagon, so this rasterises the chunk: the tiles
+ * searched trace the hexagon instead of its bounding square (a chunk of 4x4
+ * tiles keeps 12, not 16). The old rule — keep every tile whose square touches
+ * the hexagon — kept the whole bounding square for coarse chunks and a whole
+ * ring of tiles outside the hexagon for big ones (25% of the searches, all of
+ * whose results the area test then threw away).
+ *
+ * Cover stays complete: the search viewport is 600x800 px for a tile of 0.6 of
+ * that width, so a tile covers 0.83 tile widths to each side and 1.11 up and
+ * down, while the nearest tile centre is at most 0.71 (half a diagonal) away.
+ * Every point of the plane is therefore inside some kept tile's viewport.
+ */
+export function insideAreaTileFilter(area: Area): CellFilter {
+  return (lat, lon) => pointInArea(area, lat, lon);
+}
+
 export function areaBounds(area: Area): BoundingBox {
   let minLat = Infinity;
   let minLon = Infinity;
@@ -200,25 +220,53 @@ export function areaSizeKm2(area: Area): number {
   return Math.max(0, total);
 }
 
-export interface CircleCentre {
+/** One hexagon cell: the chunk centre and the polygon that chunk owns. */
+export interface HexCell {
   lat: number;
   lon: number;
+  ring: Ring;
 }
 
 /**
- * Centres of circles of radius `radiusKm` that together cover the whole area.
+ * The hexagon a chunk owns: six corners at `radiusKm` (the circumradius) from
+ * the centre, at 30° + 60°·k.
  *
- * Circles sit on a hexagonal lattice with spacing √3·R, the tightest pattern
- * where every point of the plane is within R of a centre, so nothing is left
- * out between circles. Only circles that touch the area are kept. Ordered from
- * the middle of the area outwards, so the most central chunks run first.
+ * Those are the corners of the Voronoi cells of the lattice in
+ * `coverWithHexagons` (neighbours √3·R apart, rows 1.5·R apart), so two
+ * neighbouring hexagons share a whole edge and every point of the plane belongs
+ * to exactly one of them. One hexagon of circumradius R covers 2.598·R², against
+ * the 3.142·R² of the circle that used to be drawn on the same lattice point.
  */
-export function coverWithCircles(area: Area, radiusKm: number): CircleCentre[] {
+export function hexRing(lat: number, lon: number, radiusKm: number): Ring {
+  if (!(radiusKm > 0)) throw new Error("Radius must be positive");
+  const kmPerDegLon = KM_PER_DEGREE_LAT * Math.max(1e-6, Math.cos((lat * Math.PI) / 180));
+  const ring: Ring = [];
+  for (let i = 0; i < 6; i++) {
+    const angle = ((30 + 60 * i) * Math.PI) / 180;
+    ring.push([
+      lon + (radiusKm * Math.cos(angle)) / kmPerDegLon,
+      lat + (radiusKm * Math.sin(angle)) / KM_PER_DEGREE_LAT,
+    ]);
+  }
+  ring.push([ring[0]![0], ring[0]![1]]); // close it
+  return ring;
+}
+
+/**
+ * Hexagon cells of circumradius `radiusKm` that together cover the whole area.
+ *
+ * Hexagons sit on the same hexagonal lattice the circle cover used (spacing
+ * √3·R, rows 1.5·R apart), so nothing is left out between cells, but each cell
+ * is searched as the hexagon it owns instead of a circle that overlaps all six
+ * of its neighbours. Only cells that touch the area are kept. Ordered from the
+ * middle of the area outwards, so the most central chunks run first.
+ */
+export function coverWithHexagons(area: Area, radiusKm: number): HexCell[] {
   if (!(radiusKm > 0)) throw new Error("Radius must be positive");
   const b = areaBounds(area);
   const midLat = (b.minLat + b.maxLat) / 2;
   const rowStepDeg = (1.5 * radiusKm) / KM_PER_DEGREE_LAT;
-  const centres: CircleCentre[] = [];
+  const cells: HexCell[] = [];
 
   let row = 0;
   for (
@@ -234,11 +282,12 @@ export function coverWithCircles(area: Area, radiusKm: number): CircleCentre[] {
       lon <= b.maxLon + colStepDeg;
       lon += colStepDeg
     )
-      if (distanceToAreaKm(area, lat, lon) <= radiusKm) centres.push({ lat, lon });
+      if (distanceToAreaKm(area, lat, lon) <= radiusKm)
+        cells.push({ lat, lon, ring: hexRing(lat, lon, radiusKm) });
   }
 
   const midLon = (b.minLon + b.maxLon) / 2;
-  return centres
+  return cells
     .map((c) => ({ c, d: distanceKm(midLat, midLon, c.lat, c.lon) }))
     .sort((x, y) => x.d - y.d)
     .map(({ c }) => c);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RawResponse, SearchTransport } from "./cell-search";
 import { BlockedError, GridScanner } from "./grid-scan";
 import type { Entry } from "./entry";
+import { hexRing, type Area } from "./geometry";
 import { ScanStore } from "../store/scan-store";
 import type { TileLog } from "./tile-log";
 
@@ -60,7 +61,7 @@ const noopLog = { append: () => {}, flush: async () => {} } as unknown as TileLo
 function scanner(
   store: ScanStore,
   transport: SearchTransport,
-  extra: { signal?: AbortSignal; radiusM?: number; userZoom?: number } = {}
+  extra: { signal?: AbortSignal; radiusM?: number; userZoom?: number; area?: Area } = {}
 ) {
   const found: Entry[] = [];
   const s = new GridScanner({
@@ -69,6 +70,7 @@ function scanner(
     ...CENTER,
     radiusM: extra.radiusM ?? 600,
     userZoom: extra.userZoom ?? 15,
+    area: extra.area,
     hl: "en",
     transport,
     store,
@@ -99,6 +101,18 @@ describe.skipIf(!nativeAvailable)("GridScanner", () => {
     // A finished keyword is not searched again.
     const again = await scanner(store, t).s.run();
     expect(again.searches).toBe(0);
+  });
+
+  it("drops a place inside the circle but outside the chunk polygon", async () => {
+    const store = new ScanStore(":memory:");
+    // Every tile returns the same 5 businesses, spread up to ~45 m north of the centre.
+    const t = fakeTransport(() => ({ status: 200, body: body(CENTER.lat, CENTER.lon, 5, "aa") }));
+    // The chunk owns a 20 m hexagon, so only the two nearest fall inside it.
+    const area: Area = { polygons: [[hexRing(CENTER.lat, CENTER.lon, 0.02)]] };
+    const { s, found } = scanner(store, t, { area });
+    const res = await s.run();
+    expect(res.finished).toBe(true);
+    expect(found).toHaveLength(2);
   });
 
   it("resumes after an interruption without rescanning finished tiles", async () => {

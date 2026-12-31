@@ -163,6 +163,13 @@ export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: numbe
 }
 
 /**
+ * Decides whether a tile at (lat, lon) belongs to the chunk being searched.
+ * `cellSizeKm` is the tile's own side, so the test can allow a tile whose
+ * square footprint only touches the chunk.
+ */
+export type CellFilter = (lat: number, lon: number, cellSizeKm: number) => boolean;
+
+/**
  * Keep only cells whose square footprint can intersect the search circle, and
  * order them centre-outwards.
  *
@@ -171,21 +178,29 @@ export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: numbe
  * - Centre-first ordering means the densest, most relevant tiles are scanned
  *   first. The early block check also no longer runs on corner tiles (sea,
  *   desert), which are legitimately empty.
+ * - `keep` narrows the circle further to the chunk's own shape (its hexagon),
+ *   so a chunk never searches the tile grid of its neighbours.
  */
 export function clipAndOrderCells<T extends GridCell>(
   cells: T[],
   centerLat: number,
   centerLon: number,
   radiusM: number,
-  cellSizeKm: number
+  cellSizeKm: number,
+  keep?: CellFilter
 ): T[] {
   const radiusKm = radiusM / 1000;
   const halfDiagKm = (cellSizeKm * Math.SQRT2) / 2;
-  return cells
+  const inside = cells
     .map((c) => ({ c, d: distanceKm(centerLat, centerLon, c.lat, c.lon) }))
     .filter(({ d }) => d <= radiusKm + halfDiagKm)
-    .sort((a, b) => a.d - b.d)
-    .map(({ c }) => c);
+    .sort((a, b) => a.d - b.d);
+  const kept = keep ? inside.filter(({ c }) => keep(c.lat, c.lon, cellSizeKm)) : inside;
+  // A chunk polygon smaller than one tile holds no tile centre inside it. Search
+  // the tile over the centre anyway: an empty plan would report "finished"
+  // having searched nothing at all.
+  const out = kept.length > 0 ? kept : inside.slice(0, 1);
+  return out.map(({ c }) => c);
 }
 
 /** Hard cap on base tiles per keyword (the cell size grows to respect it). */
@@ -205,7 +220,13 @@ export interface TilePlan {
  * engine AND the renderer's map preview / estimates, so what you see before
  * pressing Start is exactly what runs.
  */
-export function planBaseTiles(lat: number, lon: number, radiusM: number, zoom: number): TilePlan {
+export function planBaseTiles(
+  lat: number,
+  lon: number,
+  radiusM: number,
+  zoom: number,
+  keep?: CellFilter
+): TilePlan {
   const gridZoom = Math.max(zoom + 1, 16);
   const bbox = boundingBoxFromCenter(lat, lon, radiusM);
   let size = cellSizeKmForZoom(lat, gridZoom);
@@ -214,7 +235,11 @@ export function planBaseTiles(lat: number, lon: number, radiusM: number, zoom: n
     size *= 1.35;
     cells = generateCells(bbox, size);
   }
-  return { gridZoom, cellSizeKm: size, cells: clipAndOrderCells(cells, lat, lon, radiusM, size) };
+  return {
+    gridZoom,
+    cellSizeKm: size,
+    cells: clipAndOrderCells(cells, lat, lon, radiusM, size, keep),
+  };
 }
 
 /** Centre tiles checked before deciding the area is too dense for the zoom. */
@@ -235,10 +260,11 @@ export function densityReplan(
   radiusM: number,
   userZoom: number,
   bumpsSoFar: number,
-  saturatedProbeTiles: number
+  saturatedProbeTiles: number,
+  keep?: CellFilter
 ): TilePlan | null {
   if (saturatedProbeTiles < DENSITY_PROBE_TILES) return null;
   if (bumpsSoFar >= MAX_ZOOM_BUMPS || current.gridZoom >= MAX_BASE_ZOOM) return null;
-  const finer = planBaseTiles(lat, lon, radiusM, userZoom + bumpsSoFar + 1);
+  const finer = planBaseTiles(lat, lon, radiusM, userZoom + bumpsSoFar + 1, keep);
   return finer.cellSizeKm < current.cellSizeKm * 0.75 ? finer : null;
 }
