@@ -144,6 +144,14 @@ function digStr(arr: unknown, ...indexes: number[]): string {
   return typeof v === "string" ? v : "";
 }
 
+// Google serves the place thumbnail (profile photo) with a size segment such
+// as /s44-p-k-no-ns-nd/ right before photo.jpg, which returns a tiny image.
+// Strip it so the CSV (and every other export) gets the full-size photo.
+function stripThumbnailSize(url: string): string {
+  if (!url) return url;
+  return url.replace(/\/s\d+(?:-[a-zA-Z0-9]+)*\//, "/");
+}
+
 function digNum(arr: unknown, ...indexes: number[]): number {
   const v = dig(arr, ...indexes);
   return typeof v === "number" ? v : 0;
@@ -386,7 +394,7 @@ export function entryFromPlaceArray(darray: unknown[], reviewCountOnly = false):
   // path [72, 0, 1, 6, 0] is empty in search responses, which left the CSV
   // thumbnail column blank for every row. Try the current path first and fall
   // back to the legacy one for place pages / future formats.
-  entry.thumbnail = digStr(darray, 157) || digStr(darray, 72, 0, 1, 6, 0);
+  entry.thumbnail = stripThumbnailSize(digStr(darray, 157) || digStr(darray, 72, 0, 1, 6, 0));
   entry.timezone = digStr(darray, 30);
   entry.priceRange = digStr(darray, 4, 2);
   entry.placeId = digStr(darray, 78);
