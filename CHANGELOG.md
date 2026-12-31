@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-31
+
 ### Added
 - **Leads into an OpenSearch cluster.** Settings → Plugins → **OpenSearch** takes the cluster URL, the index to write, and either a username and password or an API key as the Authorization header — a cluster whose access policy already allows this machine needs no credential at all. Export sends the leads as `_bulk` documents, one per business, keyed by its Google Place ID, so pressing Export again updates the documents instead of filling the index with a second copy of the city. Each document carries the same compact lead the webhook and Sheets exporters send, plus the job it came from and a `location` point; an index that does not exist yet is created with that field mapped as a geo_point, so distance search and the Dashboards map work on the first export. What the cluster refuses comes back named rather than counted as written: the export reports the documents that landed and warns with the first refusal, such as `400 mapper_parsing_exception`.
 
