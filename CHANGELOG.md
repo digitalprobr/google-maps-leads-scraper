@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.11.1] - 2026-12-31
+
 ### Changed
 - **OpenSearch takes one paste.** The exporter's address field is now the **Service URI** exactly as the cluster's console hands it out — `https://elastic:pw@search-leads.us-east-1.es.amazonaws.com:443` — so the separate Username and Password boxes are gone: the user and password inside the URI are read out of it and sent as Basic auth, percent-encoding and all, while the request itself travels without credentials in its URL. An address with no credentials still goes out unauthenticated for a cluster whose access policy already allows this machine, and the API key field is untouched. Because that string holds a password, the field is now a secret like the others: sealed with your OS keychain, shown as dots, and left behind when a transfer file goes to another computer.
 
