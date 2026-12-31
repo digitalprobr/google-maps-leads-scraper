@@ -40,6 +40,8 @@ export const ScrapeStartSchema = z.object({
   reviews_before: z.string().optional(),
   /** The chunk's own polygon (GeoJSON MultiPolygon). Validated by parseArea when the scan starts. */
   chunk_area: z.unknown().optional(),
+  /** The outline a trimmed chunk was clipped to (see chunk_area). Validated by parseArea. */
+  chunk_clip: z.unknown().optional(),
 });
 
 export type ScrapeStartInput = z.infer<typeof ScrapeStartSchema>;
@@ -88,6 +90,8 @@ export const AreaCampaignStartSchema = z.object({
   area: z.unknown().refine((v) => v !== undefined && v !== null, "Choose an area first"),
   strategy: z.enum(["quick", "standard", "detailed", "deep"]).default("standard"),
   targetTiles: z.number().int().min(20).max(1500).optional(),
+  /** Trim every chunk to the outline, so nothing outside it is searched. */
+  clipToArea: z.boolean().optional(),
   lang: z.string().min(2).max(10).default("en"),
   email: z.boolean().default(true),
   max_minutes: z

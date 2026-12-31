@@ -35,6 +35,8 @@
     "impit": "^0.14.9",
     "patchright": "^1.64.3",
     "playwright-core": "^1.62.1",
+    "polygon-clipping": "^0.15.7",
+    "recharts": "^3.11.3",
     "zod": "^4.4.3"
   },
   "devDependencies": {

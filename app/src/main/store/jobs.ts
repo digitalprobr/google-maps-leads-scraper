@@ -58,6 +58,12 @@ export interface JobData {
    * on hand-started scans: those search the whole circle.
    */
   chunk_area?: { type: "MultiPolygon"; coordinates: number[][][][] };
+  /**
+   * The outline a trimmed chunk was clipped to (GeoJSON MultiPolygon). Present
+   * only on trimmed campaign chunks: the scan then also keeps a border tile
+   * whose centre is still inside the outline. Absent elsewhere.
+   */
+  chunk_clip?: { type: "MultiPolygon"; coordinates: number[][][][] };
 }
 
 export interface JobRecord {

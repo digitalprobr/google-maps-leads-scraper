@@ -73,7 +73,8 @@ export function clipArea(a: Area, by: Area, toleranceKm: number): Area;
 ```
 
 - `clipArea` simplifies the result at `OUTLINE_TOLERANCE_KM` (0.1 km, `campaign-service.ts:161`) and returns `{ polygons: [] }` when nothing is left, so the planner can drop the chunk.
-- Wrap the library call: on failure throw `Error("This outline could not be trimmed")`. An outline that self-intersects after simplification must refuse the plan, not produce a broken chunk.
+- Wrap the library call: on failure throw `Error("This outline could not be trimmed")`, so a plan never carries a broken polygon.
+- **Self-intersecting outline - verified, not assumed** (polygon-clipping 0.15.7, bowtie probe): the library does not throw. It splits the ring into separate pieces with the **even-odd** rule, which is the same rule the app's own `pointInArea` uses, so tiles and results stay consistent with what the map draws. No self-intersection check is added; the `catch` covers library failures only.
 
 If adding a dependency is rejected, the alternative is Sutherland-Hodgman with the **hexagon** as the convex clipper (6 half-planes from `hexRing`, the outline as subject, once per ring). Point-in-polygon with even-odd stays correct; the drawn polygon may show a hairline bridge where the outline enters the cell twice and cannot be split into separate pieces. Use it only as a fallback.
 
@@ -129,6 +130,16 @@ export function insideAreaTileFilter(area: Area, clip?: Area): CellFilter;
 
 No store, schema or preload change for the polygon itself: `chunk_area` already accepts any MultiPolygon (`store/jobs.ts:60`, `schemas.ts:42`), and the scan already uses it for tiles and results.
 
+**Gap found while implementing 2.3: the scan has no outline.** The planner count can apply the §2.3 rule (`area` is in scope), but `grid-scan.ts` only receives the chunk polygon from `jobs.data.chunk_area`; the outline lives on the campaign row. A trimmed chunk therefore carries the outline too, as its own optional JSON field (`chunk_clip`) - the same no-migration pattern as `chunk_area`:
+
+| File | Change |
+| --- | --- |
+| `store/jobs.ts:60` | `JobData.chunk_clip?: { type: "MultiPolygon"; coordinates }` |
+| `schemas.ts:42` | `ScrapeStartSchema.chunk_clip: z.unknown().optional()` |
+| `campaign-service.ts:240` | `create` sends `chunk_clip: areaToGeoJson(opts.area)` on `trimmed` chunks |
+| `engine.ts:369` | parses `data.chunk_clip`, passes it to `GridScanner` as `outline` |
+| `grid-scan.ts:100` | `GridScanOptions.outline?: Area`; `insideAreaTileFilter(area, o.outline)` |
+
 ### 2.7 The button and the confirm dialog
 
 In `campaigns-view.tsx`:
@@ -161,7 +172,7 @@ In `campaigns-view.tsx`:
 
 ### 2.9 Risks
 
-- **Self-intersecting outline**: `clipArea` throws, the plan is refused, nothing starts. Without the guard the plan would carry broken polygons.
+- **Self-intersecting outline**: not a failure - the library splits it even-odd, matching `pointInArea` (verified, see §2.2). The `catch` in `intersectAreas` stays as a guard for library crashes: a plan never carries a half-built polygon.
 - **Boundary strip**: without the §2.3 rule, 0-1.16 % of the area can sit outside every tile viewport. With it, the strip is covered and no tile outside the city is searched.
 - **Edge tiles shared by two chunks**: the §2.3 overhang means a border tile can be searched by both chunks that share that seam. Bounded to one ring, and `mergedLeads` (`campaign-service.ts:334`) already deduplicates across chunks.
 - **Rollback**: revert the commit. `clipToArea` is optional and false by default; existing jobs keep the polygon they were created with; no migration.

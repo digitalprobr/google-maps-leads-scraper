@@ -1,5 +1,7 @@
 import {
+  BarChart3,
   ClipboardList,
+  FileText,
   LayoutDashboard,
   Layers,
   Map as MapIcon,
@@ -19,6 +21,8 @@ const NAV_ITEMS: { view: View; label: string; icon: typeof MapIcon }[] = [
   { view: "map", label: "New Scrape", icon: MapIcon },
   { view: "campaigns", label: "Campaigns", icon: Layers },
   { view: "jobs", label: "Jobs", icon: ClipboardList },
+  { view: "results", label: "Results", icon: FileText },
+  { view: "analytics", label: "Analytics", icon: BarChart3 },
   { view: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -46,8 +50,8 @@ export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
           !collapsed && "max-lg:justify-center max-lg:px-0"
         )}
       >
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--color-accent)] text-[var(--color-accent-ink)] shadow-[var(--shadow-control)]">
-          <Zap className="h-[18px] w-[18px]" fill="currentColor" />
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-(--color-accent) text-(--color-accent-ink) shadow-(--shadow-control)]">
+          <Zap className="h-4.5 w-4.5" fill="currentColor" />
         </div>
         {!collapsed && (
           <div className="flex min-w-0 flex-col leading-tight max-lg:hidden">
@@ -68,15 +72,15 @@ export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
             className={cn(
               // macOS sidebars tint the selected row's glyph and label with the
               // accent; the fill stays neutral so the tint carries the state.
-              "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] px-2.5 text-sm font-medium transition-colors duration-[var(--dur-micro)]",
+              "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-(--radius-control) px-2.5 text-sm font-medium transition-colors duration-(--dur-micro)",
               collapsed && "justify-center px-0",
               !collapsed && "max-lg:justify-center max-lg:px-0",
               active === view
-                ? "bg-[var(--color-fill-3)] text-[var(--text-accent)]"
-                : "text-sidebar-foreground hover:bg-[var(--color-fill-1)]"
+                ? "bg-(--color-fill-3) text-(--text-accent)"
+                : "text-sidebar-foreground hover:bg-(--color-fill-1)"
             )}
           >
-            <Icon className="h-[18px] w-[18px] shrink-0" />
+            <Icon className="h-4.5 w-4.5 shrink-0" />
             {!collapsed && <span className="truncate max-lg:hidden">{label}</span>}
           </button>
         ))}

@@ -605,3 +605,51 @@ describe("CampaignService.group and ungroup", () => {
     expect(app.deleted).toEqual([]); // nothing was removed on the way to failing
   });
 });
+
+describe("CampaignService with the Trim tool (clipToArea)", () => {
+  const area = square(46.6, 24.6, 46.9, 24.9);
+
+  it("reports fewer tiles for the trimmed plan than for the plain one", () => {
+    const app = areaApp();
+    const svc = new CampaignService(app.ports);
+    const plain = svc.planArea(area, { targetTiles: 300 });
+    const trimmed = svc.planArea(area, { targetTiles: 300, clipToArea: true });
+    expect(trimmed.totalTiles).toBeLessThan(plain.totalTiles);
+    expect(trimmed.chunkCount).toBeLessThanOrEqual(plain.chunkCount);
+    expect(app.log).toEqual([]); // planning still creates no job
+  });
+
+  it("sends each chunk its clipped polygon and the outline it was trimmed to", () => {
+    const app = areaApp();
+    const svc = new CampaignService(app.ports);
+    const made = svc.createFromArea({
+      name: "Riyadh centre",
+      keywords: ["IT company"],
+      area,
+      targetTiles: 300,
+      clipToArea: true,
+    });
+    expect(made.jobs.length).toBeGreaterThan(1);
+    // The outline itself is still stored once, on the campaign.
+    const stored = app.records.get(made.campaignId)!.data.area_geojson;
+    expect(stored).toBeTruthy();
+    for (const job of made.jobs) {
+      expect(job.data.chunk_area).toBeTruthy();
+      // The scan lets a border tile hang over the polygon while its centre is
+      // still inside the outline, so the job carries the outline too.
+      expect(job.data.chunk_clip).toEqual(stored);
+    }
+  });
+
+  it("sends no outline on an untrimmed campaign", () => {
+    const app = areaApp();
+    const svc = new CampaignService(app.ports);
+    const made = svc.createFromArea({
+      name: "Riyadh centre",
+      keywords: ["IT company"],
+      area,
+      targetTiles: 300,
+    });
+    expect(made.jobs.every((j) => j.data.chunk_clip === undefined)).toBe(true);
+  });
+});

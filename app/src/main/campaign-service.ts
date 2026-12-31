@@ -19,6 +19,7 @@ import type { Entry } from "./scraper/entry";
 import {
   areaBounds,
   areaToGeoJson,
+  OUTLINE_TOLERANCE_KM,
   parseArea,
   pointInArea,
   simplifyArea,
@@ -26,6 +27,7 @@ import {
 } from "./scraper/geometry";
 import { STRATEGIES, isStrategy, type Strategy } from "./scraper/strategy";
 import type { CampaignRecord } from "./store/campaigns";
+import type { HealthSummary } from "./store/health-summary";
 import type { JobData, JobRecord } from "./store/jobs";
 import { placeKey, type Coverage, type JobSummary } from "./store/scan-store";
 
@@ -41,6 +43,12 @@ export interface CampaignChunk {
    * created before hexagon chunks: those search the whole circle.
    */
   area?: ReturnType<typeof areaToGeoJson>;
+  /**
+   * True when `area` is the hexagon clipped to the outline (the Trim tool). The
+   * job then also carries the outline as `chunk_clip`, so the scan can keep a
+   * border tile whose centre is still inside the outline.
+   */
+  trimmed?: boolean;
 }
 
 export interface CampaignRequest {
@@ -80,6 +88,8 @@ export interface CampaignPorts {
   entries?(jobId: string): Entry[];
   /** Tile coverage of one job. */
   coverage?(jobId: string): Coverage;
+  /** Run Health Summary of one job (see store/health-summary.ts). */
+  health?(jobId: string): HealthSummary;
 }
 
 export type CampaignStatus = "running" | "paused" | "completed" | "failed" | "cancelled";
@@ -107,6 +117,8 @@ export interface AreaCampaignRequest {
   strategy?: string;
   /** Aim for about this many tile searches per chunk. */
   targetTiles?: number;
+  /** Trim every chunk to the outline: nothing outside the area is searched. */
+  clipToArea?: boolean;
   lang?: string;
   email?: boolean;
   max_minutes?: number;
@@ -157,10 +169,39 @@ export interface CampaignCoverage {
   chunks: Array<{ jobId: string; chunk: string; status: string } & Coverage>;
 }
 
-/** Outline simplification for planning and storage (km). Borders stay within about 100 m. */
-const OUTLINE_TOLERANCE_KM = 0.1;
-
 export const MAX_CHUNKS = 200;
+
+/** Data-quality numbers of one chunk, as the Analytics screen shows them. */
+export interface CampaignHealthChunk {
+  jobId: string;
+  label: string;
+  status: string;
+  tilesPlanned: number;
+  tilesFinished: number;
+  leads: number;
+  withEmail: number;
+  withPhone: number;
+  completenessScore: number;
+  flaggedLeads: number;
+}
+
+/**
+ * Run Health Summary of a whole campaign, merged from its chunks. Computed when
+ * asked from what the jobs already stored; nothing new is written.
+ */
+export interface CampaignHealth {
+  tilesTotal: number;
+  tilesScanned: number;
+  avgResultsPerTile: number;
+  leadsTotal: number;
+  missingPhonePct: number;
+  missingWebsitePct: number;
+  duplicatesSkipped: number;
+  skippedLeads: number;
+  flaggedLeads: number;
+  completenessScore: number;
+  chunks: CampaignHealthChunk[];
+}
 /** Most jobs one campaign may group by hand. */
 export const MAX_GROUPED_JOBS = 500;
 export const MAX_RADIUS_M = 50_000;
@@ -238,6 +279,9 @@ export class CampaignService {
           campaign_index: index,
           // The chunk's own hexagon: the scan clips its tiles and its places to it.
           ...(chunk.area ? { chunk_area: chunk.area } : {}),
+          // A trimmed chunk also carries the outline: the hexagon's outer edge
+          // is covered by its neighbour chunk, the city limit by nobody.
+          ...(opts.area && chunk.trimmed ? { chunk_clip: areaToGeoJson(opts.area) } : {}),
         }
       )
     );
@@ -279,6 +323,7 @@ export class CampaignService {
     const { area, plan } = this.planFor(req.area, {
       strategy: req.strategy,
       targetTiles: req.targetTiles,
+      clipToArea: req.clipToArea,
     });
     if (plan.tooMany || plan.chunks.length === 0)
       throw new Error(plan.warnings[0] ?? "No chunk could be planned for this area");
@@ -384,6 +429,70 @@ export class CampaignService {
       tilesAtCap: sum((c) => c.tilesAtCap),
       percentFinished: planned === 0 ? 0 : Math.round((finished / planned) * 100),
       complete: children.every((j) => j.status === "completed") && unfinished === 0,
+      chunks,
+    };
+  }
+
+  /**
+   * Data-quality numbers for the whole campaign, merged from each chunk's own
+   * Run Health Summary. Percentages and the score are weighted by the leads
+   * they were computed over, so an empty chunk does not pull the average down.
+   */
+  health(campaignId: string): CampaignHealth | null {
+    const children = this.children(campaignId);
+    if (children.length === 0) return null;
+    const chunks: CampaignHealthChunk[] = [];
+    let tilesTotal = 0;
+    let tilesScanned = 0;
+    let results = 0;
+    let leadsTotal = 0;
+    let noPhone = 0;
+    let noWebsite = 0;
+    let completeness = 0;
+    let duplicatesSkipped = 0;
+    let skippedLeads = 0;
+    let flaggedLeads = 0;
+    for (const job of children) {
+      const s = this.ports.summary(job.id);
+      const h = this.ports.health?.(job.id);
+      const cov = this.ports.coverage?.(job.id);
+      chunks.push({
+        jobId: job.id,
+        label: job.data.campaign_chunk ?? job.name,
+        status: job.status,
+        tilesPlanned: cov?.tilesPlanned ?? s?.tilesTotal ?? 0,
+        tilesFinished: cov?.tilesFinished ?? s?.tilesDone ?? 0,
+        leads: s?.places ?? 0,
+        withEmail: s?.withEmail ?? 0,
+        withPhone: s?.withPhone ?? 0,
+        completenessScore: h?.completenessScore ?? 0,
+        flaggedLeads: h?.flaggedLeads ?? 0,
+      });
+      tilesTotal += s?.tilesTotal ?? h?.tilesTotal ?? 0;
+      tilesScanned += s?.tilesDone ?? h?.tilesScanned ?? 0;
+      if (!h) continue;
+      results += h.avgResultsPerTile * h.tilesScanned;
+      leadsTotal += h.leadsTotal;
+      noPhone += (h.missingPhonePct / 100) * h.leadsTotal;
+      noWebsite += (h.missingWebsitePct / 100) * h.leadsTotal;
+      completeness += (h.completenessScore / 100) * h.leadsTotal;
+      duplicatesSkipped += h.duplicatesSkipped;
+      skippedLeads += h.skippedLeads;
+      flaggedLeads += h.flaggedLeads;
+    }
+    const share = (part: number) => (leadsTotal === 0 ? 0 : Math.round((part / leadsTotal) * 1000) / 10);
+    return {
+      tilesTotal,
+      tilesScanned,
+      avgResultsPerTile:
+        tilesScanned === 0 ? 0 : Math.round((results / tilesScanned) * 10) / 10,
+      leadsTotal,
+      missingPhonePct: share(noPhone),
+      missingWebsitePct: share(noWebsite),
+      duplicatesSkipped,
+      skippedLeads,
+      flaggedLeads,
+      completenessScore: share(completeness),
       chunks,
     };
   }

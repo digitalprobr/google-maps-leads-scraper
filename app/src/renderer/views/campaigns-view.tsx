@@ -8,12 +8,31 @@
  */
 import L from "leaflet";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Globe, Loader2, Pause, Play, Search, Square, Upload } from "lucide-react";
+import {
+  Download,
+  Globe,
+  Loader2,
+  Pause,
+  Play,
+  Scissors,
+  Search,
+  Square,
+  Undo2,
+  Upload,
+} from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Circle, GeoJSON, MapContainer, Marker, TileLayer, useMap } from "react-leaflet";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -37,7 +56,15 @@ import { StatusBadge } from "@/views/jobs-view";
 
 type Strategy = "quick" | "standard" | "detailed" | "deep";
 
+/** Radix Select needs a non-empty value for "nothing selected". */
+const NONE_SELECTED = "__none__";
+
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Scan time for a tile count, as the plan card and the trim dialog show it. */
+function duration(minutes: number): string {
+  return minutes >= 120 ? `${(minutes / 60).toFixed(1)} h` : `${minutes} min`;
+}
 
 /** One colour per chunk state, taken from the theme. */
 function chunkColour(status: string, p: MapPalette): { color: string; fill: number } {
@@ -191,6 +218,10 @@ export function CampaignsView() {
   const [plan, setPlan] = useState<CampaignPlanInfo | null>(null);
   const [planning, setPlanning] = useState(false);
   const [starting, setStarting] = useState(false);
+  // ── Trim tool: clip every chunk to the outline, so nothing outside is searched ──
+  const [clipToArea, setClipToArea] = useState(false);
+  const [trimPreview, setTrimPreview] = useState<CampaignPlanInfo | null>(null);
+  const [trimming, setTrimming] = useState(false);
 
   // ── A running campaign, shown on the map ──
   const [selected, setSelected] = useState<string | null>(null);
@@ -198,6 +229,8 @@ export function CampaignsView() {
 
   const area: unknown =
     uploaded?.area ?? (picked !== null ? candidates[picked]?.geojson : undefined);
+  /** What to call the outline in the trim dialog. */
+  const areaLabel = uploaded ? uploaded.name : picked !== null ? (candidates[picked]?.label ?? "") : "";
 
   const campaigns = useQuery({
     queryKey: ["campaigns"],
@@ -211,7 +244,12 @@ export function CampaignsView() {
     refetchInterval: 5000,
   });
 
-  // Re-plan whenever the area, strategy or chunk size changes.
+  // A new outline is a new plan: a trim chosen for the old one does not apply.
+  useEffect(() => {
+    setClipToArea(false);
+  }, [area]);
+
+  // Re-plan whenever the area, strategy, chunk size or trim changes.
   useEffect(() => {
     if (!area) {
       setPlan(null);
@@ -220,7 +258,7 @@ export function CampaignsView() {
     let cancelled = false;
     setPlanning(true);
     api
-      .planCampaign(area, { strategy, targetTiles })
+      .planCampaign(area, { strategy, targetTiles, clipToArea })
       .then((p) => !cancelled && setPlan(p))
       .catch((err) => {
         if (!cancelled) {
@@ -232,7 +270,7 @@ export function CampaignsView() {
     return () => {
       cancelled = true;
     };
-  }, [area, strategy, targetTiles]);
+  }, [area, strategy, targetTiles, clipToArea]);
 
   const findPlace = async () => {
     setSearching(true);
@@ -260,6 +298,26 @@ export function CampaignsView() {
     }
   };
 
+  /** Plan the trimmed chunks for the dialog; nothing is created yet. */
+  const previewTrim = async () => {
+    if (!area) return;
+    setTrimming(true);
+    try {
+      const p = await api.planCampaign(area, { strategy, targetTiles, clipToArea: true });
+      setTrimPreview(p);
+    } catch (err) {
+      toast.error(message(err));
+    } finally {
+      setTrimming(false);
+    }
+  };
+
+  /** Use the trimmed plan: the effect above re-plans and the map redraws. */
+  const applyTrim = () => {
+    setTrimPreview(null);
+    setClipToArea(true);
+  };
+
   const start = async () => {
     if (!area || !plan) return;
     setStarting(true);
@@ -273,6 +331,7 @@ export function CampaignsView() {
         area,
         strategy,
         targetTiles,
+        clipToArea,
       });
       toast.success(`Campaign started: ${made.jobs.length} chunks`);
       setSelected(made.campaignId);
@@ -402,27 +461,24 @@ export function CampaignsView() {
         {(campaigns.data?.length ?? 0) > 0 && (
           <section className="space-y-2">
             <Label className="text-xs">Your campaigns</Label>
-            <div className="space-y-1.5">
-              {campaigns.data!.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setSelected(selected === c.id ? null : c.id)}
-                  className={`w-full rounded-(--radius-control) border px-3 py-2 text-left text-xs ${
-                    selected === c.id ? "border-(--color-accent) bg-(--color-fill-1)" : ""
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium">{c.name}</span>
-                    <StatusBadge status={c.status} />
-                  </div>
-                  <div className="mt-1 tabular-nums text-muted-foreground">
-                    {c.leads} leads, {c.withEmail} ✉, {c.jobs.completed ?? 0} of {c.jobs.total}{" "}
-                    chunks done
-                  </div>
-                </button>
-              ))}
-            </div>
+            <Select
+              value={selected ?? NONE_SELECTED}
+              onValueChange={(v) => setSelected(v === NONE_SELECTED ? null : v)}
+            >
+              <SelectTrigger className="h-9 text-xs">
+                <SelectValue placeholder="Select Campaign" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_SELECTED} className="text-xs">
+                  Select Campaign
+                </SelectItem>
+                {campaigns.data!.map((c) => (
+                  <SelectItem key={c.id} value={c.id} className="text-xs">
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </section>
         )}
 
@@ -635,6 +691,35 @@ export function CampaignsView() {
                   {w}
                 </p>
               ))}
+              {/* A lone chunk already owns the outline: there is nothing to trim. */}
+              {plan.chunkCount > 1 && (
+                <div className="pt-1">
+                  {clipToArea ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={trimming}
+                      onClick={() => setClipToArea(false)}
+                    >
+                      <Undo2 className="h-3 w-3" /> Undo trim
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={trimming}
+                      onClick={() => void previewTrim()}
+                    >
+                      {trimming ? (
+                        <Loader2 className="motion-safe:animate-spin" />
+                      ) : (
+                        <Scissors className="h-3 w-3" />
+                      )}
+                      Trim to city limit
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -655,6 +740,52 @@ export function CampaignsView() {
           </div>
         )}
       </div>
+
+      <Dialog open={trimPreview !== null} onOpenChange={(open) => !open && setTrimPreview(null)}>
+        {trimPreview && plan && (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Trim to the city limit?</DialogTitle>
+              <DialogDescription>
+                Only the area inside {areaLabel || "the outline"} will be searched.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-1 text-xs tabular-nums">
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Chunks</span>
+                <span>
+                  {plan.chunkCount} → {trimPreview.chunkCount}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Tiles</span>
+                <span>
+                  {plan.totalTiles.toLocaleString()} → {trimPreview.totalTiles.toLocaleString()}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Time</span>
+                <span>
+                  {duration(plan.estimatedMinutes)} → {duration(trimPreview.estimatedMinutes)}
+                </span>
+              </div>
+            </div>
+            {trimPreview.warnings.map((w) => (
+              <p key={w} className="text-xs text-amber">
+                {w}
+              </p>
+            ))}
+            <DialogFooter>
+              <Button size="sm" variant="outline" onClick={() => setTrimPreview(null)}>
+                Cancel
+              </Button>
+              <Button size="sm" disabled={trimPreview.chunkCount === 0} onClick={applyTrim}>
+                Trim and use
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   );
 }

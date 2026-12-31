@@ -98,6 +98,12 @@ export interface GridScanOptions {
    * keep searching the circle.
    */
   area?: Area;
+  /**
+   * The outline a trimmed chunk was clipped to. Kept tiles may then hang over
+   * the chunk polygon while their centre is still inside this outline, so a
+   * business on the city limit is not missed. Absent on untrimmed chunks.
+   */
+  outline?: Area;
   hl: string;
   transport: SearchTransport;
   store: ScanStore;
@@ -136,7 +142,7 @@ export class GridScanner {
 
   constructor(private readonly o: GridScanOptions) {
     const area = o.area;
-    if (area) this.keepTiles = insideAreaTileFilter(area);
+    if (area) this.keepTiles = insideAreaTileFilter(area, o.outline);
   }
 
   private stopped(): boolean {

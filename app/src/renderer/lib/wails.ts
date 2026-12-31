@@ -8,6 +8,7 @@ import type {
   AreaCampaignRequest,
   BoundaryCandidate,
   CampaignDetailsInfo,
+  CampaignHealth,
   CampaignPlanInfo,
   CampaignRequest,
   CampaignSummary,
@@ -36,7 +37,10 @@ export type {
   CampaignChunk,
   CampaignCoverageInfo,
   CampaignDetailsInfo,
+  CampaignHealth,
+  CampaignHealthChunk,
   CampaignPlanInfo,
+  CampaignReportExport,
   GeoJsonOutline,
   CampaignRequest,
   CampaignSummary,
@@ -112,7 +116,7 @@ export const api = {
     callApi((a) => a.searchBoundary(query)),
   planCampaign: (
     area: unknown,
-    opts?: { strategy?: string; targetTiles?: number }
+    opts?: { strategy?: string; targetTiles?: number; clipToArea?: boolean }
   ): Promise<CampaignPlanInfo> => callApi((a) => a.planCampaign(area, opts)),
   createCampaignFromArea: (
     req: AreaCampaignRequest
@@ -120,6 +124,10 @@ export const api = {
     callApi((a) => a.createCampaignFromArea(req)),
   getCampaignDetails: (id: string): Promise<CampaignDetailsInfo | null> =>
     callApi((a) => a.getCampaignDetails(id)),
+  getCampaignHealth: (id: string): Promise<CampaignHealth | null> =>
+    callApi((a) => a.getCampaignHealth(id)),
+  exportCampaignPdf: (id: string): Promise<CampaignReportExport | null> =>
+    callApi((a) => a.exportCampaignPdf(id)),
   exportCampaign: (id: string) => callApi((a) => a.exportCampaign(id)),
   exportCampaignGeoJson: (id: string) => callApi((a) => a.exportCampaignGeoJson(id)),
   createCampaign: (req: CampaignRequest): Promise<{ campaignId: string; jobs: Job[] }> =>

@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   areaBounds,
   areaSizeKm2,
+  clipArea,
   coverWithHexagons,
   distanceToAreaKm,
   hexRing,
+  intersectAreas,
+  OUTLINE_TOLERANCE_KM,
   parseArea,
   pointInArea,
   simplifyArea,
+  type Area,
 } from "./geometry";
 
 /** A lon/lat rectangle as a GeoJSON polygon. */
@@ -244,5 +248,187 @@ describe("simplifyArea", () => {
     const out = simplifyArea(wiggly, 0.1);
     expect(out.polygons[0]![0]!.length).toBeLessThan(wiggly.polygons[0]![0]!.length);
     expect(pointInArea(out, 0.5, 0.5)).toBe(true);
+  });
+});
+
+describe("clipArea / intersectAreas", () => {
+  it("keeps the shared ground: half of a square cut through the middle", () => {
+    const whole = parseArea(rect(0, 0, 1, 1));
+    const half = parseArea(rect(0, 0, 0.5, 1));
+    const clipped = clipArea(whole, half, 0.01);
+    expect(clipped.polygons).toHaveLength(1);
+    expect(areaSizeKm2(clipped)).toBeCloseTo(areaSizeKm2(half), 1);
+  });
+
+  it("leaves a hexagon that sits fully inside the outline alone", () => {
+    const hex: Area = { polygons: [[hexRing(25, 55, 1)]] };
+    const outline = parseArea(rect(53, 23, 57, 27));
+    const clipped = clipArea(hex, outline, OUTLINE_TOLERANCE_KM);
+    expect(clipped.polygons).toHaveLength(1);
+    expect(areaSizeKm2(clipped)).toBeCloseTo(areaSizeKm2(hex), 1);
+    for (const [lon, lat] of hex.polygons[0]![0]!) {
+      expect(distanceToAreaKm(clipped, lat, lon)).toBeLessThan(0.01);
+    }
+  });
+
+  it("returns nothing when the two do not overlap", () => {
+    const clipped = clipArea(parseArea(rect(0, 0, 1, 1)), parseArea(rect(5, 5, 6, 6)), 0.01);
+    expect(clipped.polygons).toEqual([]);
+  });
+
+  it("keeps a hole in the outline as a hole", () => {
+    const outline = parseArea({
+      type: "Polygon",
+      coordinates: [
+        [
+          [0, 0],
+          [2, 0],
+          [2, 2],
+          [0, 2],
+          [0, 0],
+        ],
+        [
+          [0.5, 0.5],
+          [1.5, 0.5],
+          [1.5, 1.5],
+          [0.5, 1.5],
+          [0.5, 0.5],
+        ],
+      ],
+    });
+    const clipped = clipArea(parseArea(rect(0, 0, 2, 2)), outline, 0.01);
+    expect(clipped.polygons).toHaveLength(1);
+    expect(clipped.polygons[0]).toHaveLength(2);
+    expect(pointInArea(clipped, 1, 1)).toBe(false);
+    expect(pointInArea(clipped, 0.25, 0.25)).toBe(true);
+  });
+
+  it("returns two pieces when the outline enters a cell twice", () => {
+    const twin = parseArea({
+      type: "MultiPolygon",
+      coordinates: [
+        [
+          [
+            [0.2, 0.2],
+            [0.8, 0.2],
+            [0.8, 1.8],
+            [0.2, 1.8],
+            [0.2, 0.2],
+          ],
+        ],
+        [
+          [
+            [1.2, 0.2],
+            [1.8, 0.2],
+            [1.8, 1.8],
+            [1.2, 1.8],
+            [1.2, 0.2],
+          ],
+        ],
+      ],
+    });
+    const clipped = clipArea(parseArea(rect(0, 0, 2, 2)), twin, 0.01);
+    expect(clipped.polygons).toHaveLength(2);
+  });
+
+  it("refuses an outline it cannot read instead of returning a broken shape", () => {
+    const broken: Area = { polygons: [[[[NaN, 0], [1, 0], [1, 1], [0, 0]]]] };
+    expect(() => intersectAreas(parseArea(rect(0, 0, 1, 1)), broken)).toThrow(/could not be trimmed/);
+  });
+});
+
+describe("clipArea", () => {
+  const sq = (w: number, s: number, e: number, n: number) => parseArea(rect(w, s, e, n));
+
+  it("keeps only the ground both areas cover", () => {
+    const half = clipArea(sq(0, 0, 1, 1), sq(0, 0, 0.5, 1), 0.1);
+    expect(half.polygons).toHaveLength(1);
+    expect(areaSizeKm2(half) / areaSizeKm2(sq(0, 0, 0.5, 1))).toBeCloseTo(1, 2);
+  });
+
+  it("leaves a hexagon that lies inside the outline unchanged", () => {
+    const hexagon = parseArea({ type: "Polygon", coordinates: [hexRing(24.7, 46.7, 1)] });
+    const outline = sq(46.6, 24.6, 46.8, 24.8);
+    const out = clipArea(hexagon, outline, 0.1);
+    expect(out.polygons).toHaveLength(1);
+    expect(areaSizeKm2(out) / areaSizeKm2(hexagon)).toBeCloseTo(1, 2);
+    expect(pointInArea(out, 24.7, 46.7)).toBe(true);
+  });
+
+  it("returns nothing when the hexagon and the outline do not touch", () => {
+    const hexagon = parseArea({ type: "Polygon", coordinates: [hexRing(24.7, 46.7, 1)] });
+    expect(clipArea(hexagon, sq(47.5, 25.5, 47.6, 25.6), 0.1).polygons).toEqual([]);
+  });
+
+  it("keeps a hole in the outline as a hole", () => {
+    const withHole = parseArea({
+      type: "Polygon",
+      coordinates: [
+        [
+          [46.6, 24.6],
+          [46.9, 24.6],
+          [46.9, 24.9],
+          [46.6, 24.9],
+          [46.6, 24.6],
+        ],
+        [
+          [46.7, 24.7],
+          [46.8, 24.7],
+          [46.8, 24.8],
+          [46.7, 24.8],
+          [46.7, 24.7],
+        ],
+      ],
+    });
+    const out = clipArea(sq(46.5, 24.5, 47.0, 25.0), withHole, 0.1);
+    expect(out.polygons).toHaveLength(1);
+    expect(out.polygons[0]).toHaveLength(2);
+    expect(pointInArea(out, 24.65, 46.65)).toBe(true); // outside the hole
+    expect(pointInArea(out, 24.75, 46.75)).toBe(false); // inside it
+  });
+
+  it("returns one polygon per piece when the outline enters a cell twice", () => {
+    const outline = parseArea({
+      type: "MultiPolygon",
+      coordinates: [
+        [
+          [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+            [0, 1],
+            [0, 0],
+          ],
+        ],
+        [
+          [
+            [2, 0],
+            [3, 0],
+            [3, 1],
+            [2, 1],
+            [2, 0],
+          ],
+        ],
+      ],
+    });
+    const out = clipArea(sq(0, 0, 3, 1), outline, 0.1);
+    expect(out.polygons).toHaveLength(2);
+  });
+
+  it("throws instead of returning a broken polygon", () => {
+    const broken: Area = {
+      polygons: [
+        [
+          [
+            [NaN, 0],
+            [1, 0],
+            [1, 1],
+            [0, 1],
+            [NaN, 0],
+          ],
+        ],
+      ],
+    };
+    expect(() => clipArea(broken, sq(0, 0, 1, 1), 0.1)).toThrow(/could not be trimmed/);
   });
 });

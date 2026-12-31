@@ -16,6 +16,7 @@ import { hasSystemChrome } from "./scraper/browser";
 import { buildJob } from "./jobs-service";
 import { CampaignService } from "./campaign-service";
 import { fileStem, writeCampaignCsv, writeCampaignGeoJson } from "./campaign-export";
+import { renderAnalyticsReport, reportToPdf } from "./analytics-report";
 import { searchBoundaries } from "./geo-search";
 import {
   AreaCampaignStartSchema,
@@ -365,6 +366,7 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
       return all;
     },
     coverage: (id) => scanStore!.coverage(id, MAX_RESULTS_PER_SEARCH, SATURATION_MIN_IN_TILE),
+    health: (id) => scanStore!.healthSummary(id),
     start: (request, extra) => startJob(request, extra),
     pause: (id) => engine!.pause(id),
     resume: (id) => engine!.resume(id),
@@ -391,8 +393,16 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.handle("campaign:boundary", (_e, query: string) => searchBoundaries(String(query)));
   ipcMain.handle(
     "campaign:plan",
-    (_e, area: unknown, opts?: { strategy?: string; targetTiles?: number }) =>
-      campaigns.planArea(area, { strategy: opts?.strategy, targetTiles: opts?.targetTiles })
+    (
+      _e,
+      area: unknown,
+      opts?: { strategy?: string; targetTiles?: number; clipToArea?: boolean }
+    ) =>
+      campaigns.planArea(area, {
+        strategy: opts?.strategy,
+        targetTiles: opts?.targetTiles,
+        clipToArea: opts?.clipToArea,
+      })
   );
   ipcMain.handle("campaign:createFromArea", (_e, req) => {
     if (!engine?.isBrowserReady()) {
@@ -405,6 +415,31 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     return campaigns.createFromArea(parsed.data);
   });
   ipcMain.handle("campaign:details", (_e, id: string) => campaigns.details(String(id)));
+  /** Data-quality numbers of one campaign, merged from its chunks (Analytics). */
+  ipcMain.handle("campaign:health", (_e, id: string) => campaigns.health(String(id)));
+  /** The Analytics report of one campaign, as a PDF where the user picks. */
+  ipcMain.handle("analytics:exportPdf", async (_e, id: string) => {
+    const win = getWindow();
+    if (!win) return null;
+    const details = campaigns.details(String(id));
+    if (!details) throw new Error("Campaign not found");
+    const { filePath } = await dialog.showSaveDialog(win, {
+      title: "Export analytics report",
+      defaultPath: `${fileStem(details.summary.name)} analytics.pdf`,
+      filters: [
+        { name: "PDF Files", extensions: ["pdf"] },
+        { name: "All Files", extensions: ["*"] },
+      ],
+    });
+    if (!filePath) return null;
+    const html = renderAnalyticsReport({
+      summary: details.summary,
+      coverage: details.coverage,
+      health: campaigns.health(String(id)),
+    });
+    fs.writeFileSync(filePath, await reportToPdf(html));
+    return { path: filePath, name: details.summary.name };
+  });
   ipcMain.handle("campaign:export", async (_e, id: string) => {
     const win = getWindow();
     if (!win) return null;

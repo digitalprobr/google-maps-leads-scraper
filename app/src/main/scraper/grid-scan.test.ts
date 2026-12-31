@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RawResponse, SearchTransport } from "./cell-search";
 import { BlockedError, GridScanner } from "./grid-scan";
 import type { Entry } from "./entry";
-import { hexRing, type Area } from "./geometry";
+import { clipArea, distanceToAreaKm, hexRing, pointInArea, type Area } from "./geometry";
 import { ScanStore } from "../store/scan-store";
 import type { TileLog } from "./tile-log";
 
@@ -14,6 +14,8 @@ try {
 }
 
 const CENTER = { lat: 25.2, lon: 55.27 };
+/** A city limit running north-south just west of the centre: the hexagon is cut in half. */
+const CUT_LON = CENTER.lon - 0.0013;
 
 /** A search body with `n` businesses scattered around (lat, lon). */
 function body(lat: number, lon: number, n: number, seed: string): string {
@@ -61,7 +63,13 @@ const noopLog = { append: () => {}, flush: async () => {} } as unknown as TileLo
 function scanner(
   store: ScanStore,
   transport: SearchTransport,
-  extra: { signal?: AbortSignal; radiusM?: number; userZoom?: number; area?: Area } = {}
+  extra: {
+    signal?: AbortSignal;
+    radiusM?: number;
+    userZoom?: number;
+    area?: Area;
+    outline?: Area;
+  } = {}
 ) {
   const found: Entry[] = [];
   const s = new GridScanner({
@@ -71,6 +79,7 @@ function scanner(
     radiusM: extra.radiusM ?? 600,
     userZoom: extra.userZoom ?? 15,
     area: extra.area,
+    outline: extra.outline,
     hl: "en",
     transport,
     store,
@@ -214,5 +223,97 @@ describe.skipIf(!nativeAvailable)("GridScanner", () => {
     expect(res.finished).toBe(true);
     expect(store.tiles("job", "dentist").filter((x) => x.phase === "refine")).toHaveLength(0);
     expect(store.getPlan("job", "dentist")?.zoomBump).toBe(0);
+  });
+
+  it("searches no tile whose centre lies outside the outline of a trimmed chunk", async () => {
+    const store = new ScanStore(":memory:");
+    const t = fakeTransport(() => ({
+      status: 200,
+      body: body(CENTER.lat, CENTER.lon, 1, "aa"),
+    }));
+    // The city limit cuts the hexagon in half: only its western side is inside.
+    const hex: Area = { polygons: [[hexRing(CENTER.lat, CENTER.lon, 0.6)]] };
+    const outline: Area = {
+      polygons: [
+        [
+          [
+            [CENTER.lon - 1, CENTER.lat - 1],
+            [CUT_LON, CENTER.lat - 1],
+            [CUT_LON, CENTER.lat + 1],
+            [CENTER.lon - 1, CENTER.lat + 1],
+            [CENTER.lon - 1, CENTER.lat - 1],
+          ],
+        ],
+      ],
+    };
+    const chunk = clipArea(hex, outline, 0.01);
+    const res = await scanner(store, t, { area: chunk, outline, radiusM: 600 }).s.run();
+    expect(res.finished).toBe(true);
+    const tiles = store.tiles("job", "dentist");
+    expect(tiles.length).toBeGreaterThan(0);
+    for (const tile of tiles) expect(pointInArea(outline, tile.lat, tile.lon)).toBe(true);
+  });
+
+  it("keeps a border tile only while its centre is inside the outline and within half a tile", async () => {
+    const store = new ScanStore(":memory:");
+    const t = fakeTransport(() => ({
+      status: 200,
+      body: body(CENTER.lat, CENTER.lon, 1, "aa"),
+    }));
+    const hex: Area = { polygons: [[hexRing(CENTER.lat, CENTER.lon, 0.6)]] };
+    const outline: Area = {
+      polygons: [
+        [
+          [
+            [CENTER.lon - 1, CENTER.lat - 1],
+            [CUT_LON, CENTER.lat - 1],
+            [CUT_LON, CENTER.lat + 1],
+            [CENTER.lon - 1, CENTER.lat + 1],
+            [CENTER.lon - 1, CENTER.lat - 1],
+          ],
+        ],
+      ],
+    };
+    const chunk = clipArea(hex, outline, 0.01);
+    await scanner(store, t, { area: chunk, outline, radiusM: 600 }).s.run();
+    for (const tile of store.tiles("job", "dentist")) {
+      const halfDiagonalKm = (tile.sizeKm * Math.SQRT2) / 2;
+      const kept =
+        pointInArea(chunk, tile.lat, tile.lon) ||
+        (pointInArea(outline, tile.lat, tile.lon) &&
+          distanceToAreaKm(chunk, tile.lat, tile.lon) <= halfDiagonalKm + 1e-9);
+      expect(kept).toBe(true);
+    }
+  });
+
+  it("keeps to the chunk polygon alone when the job carries no outline", async () => {
+    const store = new ScanStore(":memory:");
+    const t = fakeTransport(() => ({
+      status: 200,
+      body: body(CENTER.lat, CENTER.lon, 1, "aa"),
+    }));
+    // A hexagon cut in half by a trim, but scanned without the outline to hang over.
+    const hex: Area = { polygons: [[hexRing(CENTER.lat, CENTER.lon, 0.6)]] };
+    const half = clipArea(
+      hex,
+      {
+        polygons: [
+          [
+            [
+              [CENTER.lon - 1, CENTER.lat - 1],
+              [CUT_LON, CENTER.lat - 1],
+              [CUT_LON, CENTER.lat + 1],
+              [CENTER.lon - 1, CENTER.lat + 1],
+              [CENTER.lon - 1, CENTER.lat - 1],
+            ],
+          ],
+        ],
+      },
+      0.01
+    );
+    await scanner(store, t, { area: half, radiusM: 600 }).s.run();
+    const tiles = store.tiles("job", "dentist");
+    expect(tiles.length).toBeGreaterThan(0);
+    for (const tile of tiles) expect(pointInArea(half, tile.lat, tile.lon)).toBe(true);
   });
 });

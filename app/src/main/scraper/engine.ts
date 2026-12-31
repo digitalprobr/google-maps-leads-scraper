@@ -375,6 +375,18 @@ export class ScraperEngine {
           );
         }
       }
+      // A trimmed chunk also carries the outline: the hexagon's outer edge is
+      // covered by its neighbour chunk, the city limit by nobody.
+      let chunkClip: Area | undefined;
+      if (data.chunk_clip) {
+        try {
+          chunkClip = parseArea(data.chunk_clip);
+        } catch (err) {
+          log.warn(
+            `Job ${jobId}: ignoring an unreadable chunk outline (${err instanceof Error ? err.message : String(err)})`
+          );
+        }
+      }
       const maxDepth: number = data.depth || 10;
       const enrich: boolean = data.email !== false;
       const fastMode: boolean = data.fast_mode || false;
@@ -592,6 +604,7 @@ export class ScraperEngine {
               radiusM: radius,
               userZoom: zoom,
               area: chunkArea,
+              outline: chunkClip,
               hl,
               transport,
               store,

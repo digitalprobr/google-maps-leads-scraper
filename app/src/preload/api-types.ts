@@ -410,6 +410,8 @@ export interface AreaCampaignRequest {
   strategy?: "quick" | "standard" | "detailed" | "deep";
   /** Aim for about this many tile searches per chunk. */
   targetTiles?: number;
+  /** Trim every chunk to the outline, so nothing outside it is searched. */
+  clipToArea?: boolean;
   lang?: string;
   email?: boolean;
   max_minutes?: number;
@@ -439,6 +441,45 @@ export interface CampaignDetailsInfo {
     area: GeoJsonOutline | null;
   }>;
   coverage: CampaignCoverageInfo | null;
+}
+
+/** Data-quality numbers of one chunk of a campaign. */
+export interface CampaignHealthChunk {
+  jobId: string;
+  label: string;
+  status: string;
+  tilesPlanned: number;
+  tilesFinished: number;
+  leads: number;
+  withEmail: number;
+  withPhone: number;
+  completenessScore: number;
+  flaggedLeads: number;
+}
+
+/**
+ * One campaign's Run Health Summary, merged from its chunks. Same fields as
+ * main/store/health-summary.ts, with percentages weighted by the leads they
+ * were computed over. Nothing new is stored: it is computed when asked.
+ */
+export interface CampaignHealth {
+  tilesTotal: number;
+  tilesScanned: number;
+  avgResultsPerTile: number;
+  leadsTotal: number;
+  missingPhonePct: number;
+  missingWebsitePct: number;
+  duplicatesSkipped: number;
+  skippedLeads: number;
+  flaggedLeads: number;
+  completenessScore: number;
+  chunks: CampaignHealthChunk[];
+}
+
+/** Where the Analytics PDF was written, and which campaign it belongs to. */
+export interface CampaignReportExport {
+  path: string;
+  name: string;
 }
 
 // ─── Transfer to another machine (mirrors src/main/transfer/service.ts) ─────
@@ -555,12 +596,16 @@ export interface ApiInterface {
   searchBoundary(query: string): Promise<BoundaryCandidate[]>;
   planCampaign(
     area: unknown,
-    opts?: { strategy?: string; targetTiles?: number }
+    opts?: { strategy?: string; targetTiles?: number; clipToArea?: boolean }
   ): Promise<CampaignPlanInfo>;
   createCampaignFromArea(
     req: AreaCampaignRequest
   ): Promise<{ campaignId: string; jobs: Job[]; plan: CampaignPlanInfo }>;
   getCampaignDetails(id: string): Promise<CampaignDetailsInfo | null>;
+  /** Data-quality numbers of the whole campaign, merged from its chunks. */
+  getCampaignHealth(id: string): Promise<CampaignHealth | null>;
+  /** Writes the campaign's Analytics report as a PDF; null if the save dialog was cancelled. */
+  exportCampaignPdf(id: string): Promise<CampaignReportExport | null>;
   /** Asks where to save; null when cancelled. */
   exportCampaign(id: string): Promise<{
     path: string;

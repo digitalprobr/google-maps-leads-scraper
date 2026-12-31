@@ -6,6 +6,7 @@
  * All maths is exact and offline: no network, no AI. Coordinates follow
  * GeoJSON: [longitude, latitude].
  */
+import * as polygonClipping from "polygon-clipping";
 import { distanceKm, type BoundingBox, type CellFilter } from "./grid";
 
 const KM_PER_DEGREE_LAT = 111.32;
@@ -143,9 +144,19 @@ export function pointInArea(area: Area, lat: number, lon: number): boolean {
  * that width, so a tile covers 0.83 tile widths to each side and 1.11 up and
  * down, while the nearest tile centre is at most 0.71 (half a diagonal) away.
  * Every point of the plane is therefore inside some kept tile's viewport.
+ *
+ * `clip` is the outline a chunk was trimmed to. A hexagon's outer edge is
+ * covered by its neighbour chunk; the city limit has no neighbour, so without
+ * this a business sitting on the limit can be missed: the nearest tile centre
+ * for a point just inside the edge sits outside the polygon. A tile may then
+ * hang over the chunk polygon, but only while its centre is still inside the
+ * outline — never on ground outside the city.
  */
-export function insideAreaTileFilter(area: Area): CellFilter {
-  return (lat, lon) => pointInArea(area, lat, lon);
+export function insideAreaTileFilter(area: Area, clip?: Area): CellFilter {
+  if (!clip) return (lat, lon) => pointInArea(area, lat, lon);
+  return (lat, lon, cellSizeKm) =>
+    pointInArea(area, lat, lon) ||
+    (pointInArea(clip, lat, lon) && distanceToAreaKm(area, lat, lon) <= (cellSizeKm * Math.SQRT2) / 2);
 }
 
 export function areaBounds(area: Area): BoundingBox {
@@ -320,6 +331,62 @@ export function simplifyArea(area: Area, toleranceKm: number): Area {
     return out.length >= 4 ? out : ring;
   };
   return { polygons: area.polygons.map((poly) => poly.map(simplifyRing)) };
+}
+
+/**
+ * A ring returned by the clipping library, back in the local Area shape
+ * ([lon, lat] pairs, closed).
+ */
+function toRing(raw: ReadonlyArray<readonly number[]>): Ring {
+  const ring: Ring = [];
+  for (const p of raw) ring.push([p[0]!, p[1]!]);
+  const a = ring[0]!;
+  const b = ring[ring.length - 1]!;
+  if (a[0] !== b[0] || a[1] !== b[1]) ring.push([a[0], a[1]]); // close it
+  return ring;
+}
+
+/** Outline simplification for planning and storage (km). Borders stay within about 100 m. */
+export const OUTLINE_TOLERANCE_KM = 0.1;
+
+/**
+ * Boolean intersection: the ground both areas cover, in the same Area shape
+ * (outer rings + holes, possibly several polygons, possibly with holes).
+ *
+ * Geometry is arbitrary (concave, holes, several pieces), which is why this is
+ * a real boolean clip and not Sutherland-Hodgman: that is only exact with a
+ * convex clipper and needs its own handling of every hole ring.
+ *
+ * Throws instead of returning a broken shape when the outlines cannot be
+ * clipped: a plan carrying such a polygon would search the wrong ground.
+ */
+export function intersectAreas(a: Area, b: Area): Area {
+  let clipped: polygonClipping.MultiPolygon;
+  try {
+    clipped = polygonClipping.intersection(
+      a.polygons as unknown as polygonClipping.MultiPolygon,
+      b.polygons as unknown as polygonClipping.MultiPolygon
+    );
+  } catch {
+    throw new Error("This outline could not be trimmed");
+  }
+  const polygons: Polygon[] = [];
+  for (const poly of clipped) {
+    const rings = poly.map(toRing).filter((r) => r.length >= 4);
+    if (rings.length > 0) polygons.push(rings);
+  }
+  return { polygons };
+}
+
+/**
+ * A shape clipped to an outline: `a` ∩ `by`, simplified so the stored polygon
+ * stays small. Returns `{ polygons: [] }` when nothing overlaps, so the caller
+ * can drop the piece that would have searched nothing.
+ */
+export function clipArea(a: Area, by: Area, toleranceKm: number): Area {
+  const clipped = intersectAreas(a, by);
+  if (clipped.polygons.length === 0) return clipped;
+  return simplifyArea(clipped, toleranceKm);
 }
 
 /** Back to a GeoJSON MultiPolygon, for storage and for the map. */

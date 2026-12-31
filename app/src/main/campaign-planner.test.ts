@@ -5,7 +5,14 @@ import {
   hexRadiusForTargetTiles,
   planChunks,
 } from "./campaign-planner";
-import { areaToGeoJson, hexRing, parseArea, pointInArea } from "./scraper/geometry";
+import {
+  areaToGeoJson,
+  distanceToAreaKm,
+  hexRing,
+  insideAreaTileFilter,
+  parseArea,
+  pointInArea,
+} from "./scraper/geometry";
 import { distanceKm, planBaseTiles } from "./scraper/grid";
 import { STRATEGIES } from "./scraper/strategy";
 
@@ -141,5 +148,81 @@ describe("planChunks", () => {
     const zoom = STRATEGIES[plan.strategy].zoom;
     const sum = plan.chunks.reduce((n, c) => n + hexTiles(c.lat, c.lon, c.radius_m, zoom, c.area), 0);
     expect(plan.totalTiles).toBe(sum);
+  });
+});
+
+describe("planChunks with clipToArea (the Trim tool)", () => {
+  const area = rect(46.6, 24.6, 46.9, 24.9);
+
+  it("clips every chunk to the outline and never plans more than untrimmed", () => {
+    const plain = planChunks(area, { targetTiles: 300 });
+    const trimmed = planChunks(area, { targetTiles: 300, clipToArea: true });
+    expect(trimmed.tooMany).toBe(false);
+    expect(trimmed.chunkCount).toBeLessThanOrEqual(plain.chunkCount);
+    expect(trimmed.totalTiles).toBeLessThanOrEqual(plain.totalTiles);
+    // Every vertex of every chunk polygon sits on or inside the outline.
+    for (const c of trimmed.chunks)
+      for (const poly of c.area!.coordinates)
+        for (const ring of poly)
+          for (const [lon, lat] of ring)
+            expect(distanceToAreaKm(area, lat!, lon!)).toBeLessThan(0.25);
+  });
+
+  it("counts the tiles of the clipped chunk with the trim rule", () => {
+    const plan = planChunks(area, { targetTiles: 300, clipToArea: true });
+    const zoom = STRATEGIES[plan.strategy].zoom;
+    const sum = plan.chunks.reduce(
+      (n, c) =>
+        n +
+        planBaseTiles(
+          c.lat,
+          c.lon,
+          c.radius_m,
+          zoom,
+          insideAreaTileFilter(parseArea(c.area), area)
+        ).cells.length,
+      0
+    );
+    expect(plan.totalTiles).toBe(sum);
+  });
+
+  it("keeps the labels dense and every chunk holds ground", () => {
+    // An L-shaped outline: part of the lattice around it has no ground in it.
+    const lShape = parseArea({
+      type: "Polygon",
+      coordinates: [
+        [
+          [46.6, 24.6],
+          [46.9, 24.6],
+          [46.9, 24.72],
+          [46.68, 24.72],
+          [46.68, 24.9],
+          [46.6, 24.9],
+          [46.6, 24.6],
+        ],
+      ],
+    });
+    const trimmed = planChunks(lShape, { targetTiles: 300, clipToArea: true });
+    expect(trimmed.chunkCount).toBeGreaterThan(1);
+    expect(trimmed.chunkCount).toBe(trimmed.chunks.length);
+    expect(trimmed.chunks.map((c) => c.label)).toEqual(
+      trimmed.chunks.map((_, i) => `Chunk ${i + 1}`)
+    );
+    for (const c of trimmed.chunks) expect(c.area!.coordinates.length).toBeGreaterThan(0);
+  });
+
+  it("leaves a lone chunk alone: it already owns the outline", () => {
+    const small = rect(46.67, 24.7, 46.69, 24.72);
+    expect(planChunks(small, { targetTiles: 400, clipToArea: true })).toEqual(
+      planChunks(small, { targetTiles: 400 })
+    );
+  });
+
+  it("still plans the tile over the centre of a sliver thinner than a tile", () => {
+    // ~30 km long and about 55 m tall: no tile centre can fall inside it.
+    const sliver = rect(46.6, 24.7, 46.9, 24.7005);
+    const plan = planChunks(sliver, { targetTiles: 300, clipToArea: true });
+    expect(plan.chunkCount).toBeGreaterThan(1);
+    expect(plan.totalTiles).toBeGreaterThanOrEqual(plan.chunkCount);
   });
 });

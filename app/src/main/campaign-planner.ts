@@ -15,9 +15,11 @@ import {
   areaBounds,
   areaSizeKm2,
   areaToGeoJson,
+  clipArea,
   coverWithHexagons,
   hexRing,
   insideAreaTileFilter,
+  OUTLINE_TOLERANCE_KM,
   type Area,
 } from "./scraper/geometry";
 import { cellSizeKmForZoom, distanceKm, planBaseTiles, type CellFilter } from "./scraper/grid";
@@ -41,6 +43,12 @@ export interface PlanOptions {
   targetTiles?: number;
   /** The most chunks one campaign may have. */
   maxChunks?: number;
+  /**
+   * Trim every chunk to the area outline: each chunk becomes hexagon ∩ outline
+   * and a chunk left with nothing is dropped. No-op for a lone chunk, which
+   * already owns the outline.
+   */
+  clipToArea?: boolean;
 }
 
 export interface ChunkPlan {
@@ -68,9 +76,13 @@ function hexArea(lat: number, lon: number, radiusKm: number): Area {
   return { polygons: [[hexRing(lat, lon, radiusKm)]] };
 }
 
-/** Keeps a tile when its centre lies inside the hexagon: the chunk's tile raster. */
-function hexFilter(hex: Area): CellFilter {
-  return insideAreaTileFilter(hex);
+/**
+ * Keeps a tile when its centre lies inside the chunk polygon: the chunk's tile
+ * raster. `clip` is the outline of a trimmed chunk, which lets a border tile
+ * hang over the polygon while its centre stays inside the outline.
+ */
+function hexFilter(hex: Area, clip?: Area): CellFilter {
+  return insideAreaTileFilter(hex, clip);
 }
 
 /**
@@ -159,13 +171,24 @@ export function planChunks(area: Area, opts: PlanOptions = {}): ChunkPlan {
   // edge with, so it owns the outline itself: its tiles then trace what the
   // user drew (a circle gives a circle of tiles) instead of a bigger hexagon
   // around it that spends searches on ground nobody asked for.
-  const shapes = counted.map((c) => {
-    const lat = Number(c.lat.toFixed(6));
-    const lon = Number(c.lon.toFixed(6));
-    return { lat, lon, hex: single ? area : hexArea(lat, lon, chunkRadiusM / 1000) };
-  });
+  // Trimming replaces each chunk's hexagon with hexagon ∩ outline, so nothing
+  // outside the city limit is searched. A chunk left with no ground is dropped:
+  // the labels below are then issued as Chunk 1..N with no gap. A lone chunk
+  // already owns the outline, so the flag is a no-op there.
+  const clip = opts.clipToArea === true && !single ? area : undefined;
+  const shapes = counted
+    .map((c) => {
+      const lat = Number(c.lat.toFixed(6));
+      const lon = Number(c.lon.toFixed(6));
+      if (single) return { lat, lon, hex: area, trimmed: false };
+      const hex = hexArea(lat, lon, chunkRadiusM / 1000);
+      if (!clip) return { lat, lon, hex, trimmed: false };
+      const clipped = clipArea(hex, clip, OUTLINE_TOLERANCE_KM);
+      return clipped.polygons.length === 0 ? null : { lat, lon, hex: clipped, trimmed: true };
+    })
+    .filter((s): s is { lat: number; lon: number; hex: Area; trimmed: boolean } => s !== null);
   const totalTiles = shapes.reduce(
-    (n, s) => n + tileCount(s.lat, s.lon, zoom, chunkRadiusM, hexFilter(s.hex)),
+    (n, s) => n + tileCount(s.lat, s.lon, zoom, chunkRadiusM, hexFilter(s.hex, clip)),
     0
   );
 
@@ -179,12 +202,16 @@ export function planChunks(area: Area, opts: PlanOptions = {}): ChunkPlan {
       "This would take more than a day of scanning, and Google may slow or block a scan that long. Consider a smaller area."
     );
   if (centres.length === 0) warnings.push("No chunk touches this area.");
+  else if (counted.length > 0 && shapes.length === 0)
+    warnings.push(
+      "Trimmed to the outline, nothing is left to search: the chunk grid does not overlap the area. Choose a smaller area, or plan it untrimmed."
+    );
 
   return {
     strategy,
     areaKm2,
     radiusM: chunkRadiusM,
-    chunkCount: centres.length,
+    chunkCount: tooMany ? centres.length : shapes.length,
     chunks: tooMany
       ? []
       : shapes.map((s, i) => ({
@@ -195,6 +222,9 @@ export function planChunks(area: Area, opts: PlanOptions = {}): ChunkPlan {
           // The polygon this chunk owns: the scan keeps only the tiles and the
           // places inside it.
           area: areaToGeoJson(s.hex),
+          // True when `area` is the hexagon clipped to the outline; the scan
+          // then reads the outline from the job to cover the city limit.
+          ...(s.trimmed ? { trimmed: true } : {}),
         })),
     tooMany,
     totalTiles,
