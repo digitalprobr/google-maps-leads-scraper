@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * "Export" button with every exporter plugin: files open a save dialog,
- * remote ones (Sheets, HubSpot, webhook) use the config from Settings.
+ * remote ones (Sheets, HubSpot, OpenSearch, webhook) use the config from Settings.
  */
 export function ExportMenu({ jobId }: { jobId: string }) {
   const [open, setOpen] = useState(false);

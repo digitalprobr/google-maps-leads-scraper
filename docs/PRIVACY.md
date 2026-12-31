@@ -31,6 +31,7 @@ To remove your jobs, leads and exports, quit the app and delete that folder.
 | GitHub | Only when you choose to update, or open the releases page | The app opens the release page in your browser. It does not send anything itself. |
 | Google Sheets (`sheets.googleapis.com`) | Only when you set up the Google Sheets exporter | The leads you export. |
 | HubSpot (`api.hubapi.com`) | Only when you set up the HubSpot exporter | The leads you export. |
+| Your OpenSearch cluster | Only when you set up the OpenSearch exporter | The leads you export, to the endpoint and index you configured. |
 | Your webhook URL | Only when you set up the webhook exporter | The leads you export, signed with your secret. |
 
 Nothing is sent to us, the authors. The app does not have an account, a licence check or an analytics upload.

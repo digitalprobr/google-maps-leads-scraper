@@ -160,7 +160,7 @@ Every swappable part is a plugin with its licence and platforms declared. **Sett
 |------|---------|
 | **Browser engine** | Chrome via Patchright (default) · Camoufox (Firefox, downloaded in-app with a progress bar) |
 | **HTTP client** | Node fetch (default) · impit (Chrome TLS and HTTP/2 fingerprint, bundled) |
-| **Exporters** | CSV (43 columns, Excel-friendly UTF-8) · JSON · NDJSON · GeoJSON (RFC 7946, WGS 84) · Webhook (HMAC-signed) · HubSpot · Google Sheets |
+| **Exporters** | CSV (43 columns, Excel-friendly UTF-8) · JSON · NDJSON · GeoJSON (RFC 7946, WGS 84) · Webhook (HMAC-signed) · HubSpot · Google Sheets · OpenSearch |
 | **Automation** | Any exporter can run automatically when a job completes |
 | **AI agents** | MCP server on `127.0.0.1` with a bearer token · stdio server for Claude Desktop and Cursor (read and export only) |
 
@@ -238,7 +238,7 @@ Other open-source Google Maps scrapers exist. This table compares features as ea
 | Agent skill | Yes | Yes | — | — |
 | Docker | Yes (on `main`) | Yes | — | Yes |
 | Export CSV / JSON | Yes / Yes | Yes / Yes | CSV, Excel | Yes / Yes |
-| Export NDJSON, GeoJSON, webhook, HubSpot, Google Sheets | Yes | — | — | — |
+| Export NDJSON, GeoJSON, webhook, HubSpot, Google Sheets, OpenSearch | Yes | — | — | — |
 | Emails from business websites | Yes | Yes | Yes | Yes |
 | Reviews | Yes | Yes | Mentioned | Yes |
 | Proxy support | Yes | Yes | — | Yes |

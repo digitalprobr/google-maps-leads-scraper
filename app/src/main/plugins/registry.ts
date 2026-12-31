@@ -7,6 +7,7 @@ import { BROWSER_ENGINES, patchrightChrome } from "./browser-engines";
 import { csvExporter, geojsonExporter, jsonExporter, ndjsonExporter } from "./exporters/file";
 import { googleSheetsExporter } from "./exporters/google-sheets";
 import { hubspotExporter } from "./exporters/hubspot";
+import { opensearchExporter } from "./exporters/opensearch";
 import { webhookExporter } from "./exporters/webhook";
 import { HTTP_CLIENTS, nodeFetchClient } from "./http-clients";
 import {
@@ -29,6 +30,7 @@ export const EXPORTERS: readonly ExporterPlugin[] = [
   webhookExporter,
   hubspotExporter,
   googleSheetsExporter,
+  opensearchExporter,
 ];
 
 export function allPlugins(): AnyPlugin[] {

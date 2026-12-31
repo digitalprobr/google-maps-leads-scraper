@@ -14,6 +14,7 @@ import {
 import { googleSheetsExporter, signJwt, spreadsheetId } from "./exporters/google-sheets";
 import { companyProperties, hubspotExporter } from "./exporters/hubspot";
 import { requestJson } from "./exporters/http";
+import { clusterBase, indexProblem, opensearchExporter } from "./exporters/opensearch";
 import { signPayload, webhookExporter } from "./exporters/webhook";
 import { toLead, websiteDomain } from "./lead";
 import type { LeadSource } from "./types";
@@ -343,5 +344,116 @@ describe("google sheets exporter", () => {
     expect(
       googleSheetsExporter.validate({ spreadsheet: "x", serviceAccount: JSON.stringify(sa) })
     ).toBeNull();
+  });
+});
+
+describe("opensearch exporter", () => {
+  /** A cluster whose index answers with `indexStatus`, and whose writes return `bulk`. */
+  function cluster(indexStatus: number, bulk: unknown, calls: Call[] = []) {
+    const f = (async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, init, body: init.body });
+      if (url.endsWith("/leads")) return new Response("{}", { status: indexStatus });
+      return new Response(JSON.stringify(bulk), { status: 200 });
+    }) as unknown as typeof fetch;
+    return f;
+  }
+  const bulkLines = (c: Call) =>
+    String(c.body)
+      .trimEnd()
+      .split("\n")
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+
+  it("normalizes the cluster root and the index name", () => {
+    expect(clusterBase("search.example.com:9200/")).toBe("https://search.example.com:9200");
+    expect(clusterBase("http://localhost:9200")).toBe("http://localhost:9200");
+    expect(clusterBase("https://proxy.example/opensearch/")).toBe(
+      "https://proxy.example/opensearch"
+    );
+    expect(indexProblem("Leads")).toMatch(/lowercase/);
+    expect(indexProblem("")).toMatch(/required/);
+    expect(indexProblem("my..leads")).toMatch(/\.\./);
+    expect(indexProblem("leads 2026")).toMatch(/spaces/);
+    expect(indexProblem("leads-2026")).toBeNull();
+  });
+
+  it("creates a missing index, then bulk-writes the leads keyed by place id", async () => {
+    const calls: Call[] = [];
+    const r = await opensearchExporter.export(source([entry(1), entry(2)]), {
+      config: {
+        url: "https://search.example.com:9200",
+        index: "leads",
+        username: "admin",
+        password: "pw",
+      },
+      fetch: cluster(
+        404,
+        {
+          errors: true,
+          items: [
+            { index: { _id: "ChIJ1", status: 201, result: "created" } },
+            { index: { _id: "ChIJ2", status: 400, error: { reason: "mapper_parsing_exception" } } },
+          ],
+        },
+        calls
+      ),
+    });
+    expect(calls.map((c) => `${c.init.method ?? "GET"} ${c.url}`)).toEqual([
+      "GET https://search.example.com:9200/leads",
+      "PUT https://search.example.com:9200/leads",
+      "POST https://search.example.com:9200/_bulk",
+    ]);
+    expect(JSON.parse(String(calls[1]!.body))).toMatchObject({
+      mappings: { properties: { location: { type: "geo_point" } } },
+    });
+    const headers = calls[2]!.init.headers as Record<string, string>;
+    expect(headers["Content-Type"]).toBe("application/x-ndjson");
+    expect(headers.Authorization).toBe(`Basic ${Buffer.from("admin:pw").toString("base64")}`);
+    const lines = bulkLines(calls[2]!);
+    expect(lines[0]).toEqual({ index: { _index: "leads", _id: "ChIJ1" } });
+    expect(lines[1]).toMatchObject({
+      name: "Cafe 1",
+      placeId: "ChIJ1",
+      domain: "cafe1.com",
+      location: { lat: 25.01, lon: 55 },
+      jobId: "job-1",
+      jobName: "Cafes",
+    });
+    expect(r.exported).toBe(1);
+    expect(r.location).toBe("search.example.com:9200/leads");
+    expect(r.errors).toEqual(["400 mapper_parsing_exception"]);
+  });
+
+  it("skips the mapping when the index exists and lets the cluster id unnamed leads", async () => {
+    const calls: Call[] = [];
+    const r = await opensearchExporter.export(
+      source([entry(1), entry(2), entry(3, { placeId: "", dataId: "" })]),
+      {
+        config: { url: "localhost:9200", index: "leads", authHeader: "ApiKey abc" },
+        fetch: cluster(
+          200,
+          {
+            items: [
+              { status: 201 },
+              { status: 200 },
+              { status: 409, error: { type: "version_conflict_engine_exception" } },
+            ],
+          },
+          calls
+        ),
+      }
+    );
+    expect(calls.map((c) => c.init.method)).toEqual(["GET", "POST"]);
+    expect((calls[1]!.init.headers as Record<string, string>).Authorization).toBe("ApiKey abc");
+    expect(bulkLines(calls[1]!)[4]).toEqual({ index: { _index: "leads" } });
+    expect(r.exported).toBe(2);
+    expect(r.errors).toEqual(["409 version_conflict_engine_exception"]);
+  });
+
+  it("validates the connection settings", () => {
+    expect(opensearchExporter.validate({})).toMatch(/cluster URL/i);
+    expect(opensearchExporter.validate({ url: "https://" })).toMatch(/valid address/);
+    expect(opensearchExporter.validate({ url: "c.example", index: "Leads" })).toMatch(/lowercase/);
+    expect(opensearchExporter.validate({ url: "c.example", password: "p" })).toMatch(/username/);
+    expect(opensearchExporter.validate({ url: "c.example:9200", index: "leads" })).toBeNull();
   });
 });
