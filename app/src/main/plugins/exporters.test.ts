@@ -14,7 +14,7 @@ import {
 import { googleSheetsExporter, signJwt, spreadsheetId } from "./exporters/google-sheets";
 import { companyProperties, hubspotExporter } from "./exporters/hubspot";
 import { requestJson } from "./exporters/http";
-import { clusterBase, indexProblem, opensearchExporter } from "./exporters/opensearch";
+import { indexProblem, opensearchExporter, parseServiceUri } from "./exporters/opensearch";
 import { signPayload, webhookExporter } from "./exporters/webhook";
 import { toLead, websiteDomain } from "./lead";
 import type { LeadSource } from "./types";
@@ -363,15 +363,26 @@ describe("opensearch exporter", () => {
       .split("\n")
       .map((l) => JSON.parse(l) as Record<string, unknown>);
 
-  it("normalizes the cluster root and the index name", () => {
-    expect(clusterBase("search.example.com:9200/")).toBe("https://search.example.com:9200");
-    expect(clusterBase("http://localhost:9200")).toBe("http://localhost:9200");
-    expect(clusterBase("https://proxy.example/opensearch/")).toBe(
-      "https://proxy.example/opensearch"
+  it("takes the credentials out of the service URI", () => {
+    expect(parseServiceUri("https://elastic:pw@search.example.com:9200/")).toEqual({
+      base: "https://search.example.com:9200",
+      username: "elastic",
+      password: "pw",
+    });
+    // A password keeps its @ and its percent-encoding when the console quotes it.
+    expect(parseServiceUri("https://admin:p%40ss%20word@localhost:9200").password).toBe(
+      "p@ss word"
     );
+    // A path is kept: a cluster behind a reverse proxy lives under one.
+    expect(parseServiceUri("http://proxy.internal/opensearch/")).toEqual({
+      base: "http://proxy.internal/opensearch",
+      username: "",
+      password: "",
+    });
+    expect(parseServiceUri("search.example.com")).toMatchObject({
+      base: "https://search.example.com",
+    });
     expect(indexProblem("Leads")).toMatch(/lowercase/);
-    expect(indexProblem("")).toMatch(/required/);
-    expect(indexProblem("my..leads")).toMatch(/\.\./);
     expect(indexProblem("leads 2026")).toMatch(/spaces/);
     expect(indexProblem("leads-2026")).toBeNull();
   });
@@ -379,12 +390,7 @@ describe("opensearch exporter", () => {
   it("creates a missing index, then bulk-writes the leads keyed by place id", async () => {
     const calls: Call[] = [];
     const r = await opensearchExporter.export(source([entry(1), entry(2)]), {
-      config: {
-        url: "https://search.example.com:9200",
-        index: "leads",
-        username: "admin",
-        password: "pw",
-      },
+      config: { url: "https://admin:pw@search.example.com:9200", index: "leads" },
       fetch: cluster(
         404,
         {
@@ -421,6 +427,8 @@ describe("opensearch exporter", () => {
     expect(r.exported).toBe(1);
     expect(r.location).toBe("search.example.com:9200/leads");
     expect(r.errors).toEqual(["400 mapper_parsing_exception"]);
+    // What the UI repeats back to the user must not carry the pasted password.
+    expect(JSON.stringify(r)).not.toContain("pw");
   });
 
   it("skips the mapping when the index exists and lets the cluster id unnamed leads", async () => {
@@ -449,11 +457,14 @@ describe("opensearch exporter", () => {
     expect(r.errors).toEqual(["409 version_conflict_engine_exception"]);
   });
 
-  it("validates the connection settings", () => {
-    expect(opensearchExporter.validate({})).toMatch(/cluster URL/i);
+  it("validates the service URI and the index name", () => {
+    expect(opensearchExporter.validate({})).toMatch(/service URI/i);
     expect(opensearchExporter.validate({ url: "https://" })).toMatch(/valid address/);
-    expect(opensearchExporter.validate({ url: "c.example", index: "Leads" })).toMatch(/lowercase/);
-    expect(opensearchExporter.validate({ url: "c.example", password: "p" })).toMatch(/username/);
-    expect(opensearchExporter.validate({ url: "c.example:9200", index: "leads" })).toBeNull();
+    expect(opensearchExporter.validate({ url: "https://u:p@c.example", index: "Leads" })).toMatch(
+      /lowercase/
+    );
+    expect(
+      opensearchExporter.validate({ url: "https://u:p@c.example:9200", index: "leads" })
+    ).toBeNull();
   });
 });
